@@ -1,0 +1,95 @@
+# Builds and tests tidedropd for Windows and Linux on every push and pull request that touches
+# the desktop side. Each build is kept as an artifact (Actions → the run → Artifacts). Pushing a
+# tag like v0.2.0 also makes a GitHub Release with both attached.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: ['desktop/**', 'servicemenu/**', 'CMakeLists.txt', 'test-vectors.json', '.github/workflows/build.yml']
+  pull_request:
+    paths: ['desktop/**', 'servicemenu/**', 'CMakeLists.txt', 'test-vectors.json', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git zip
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-websockets mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-libsodium
+      - run: bash desktop/windows/package.sh build-windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TideDrop-windows-x64
+          path: build-windows/TideDrop-windows-x64.zip
+
+  linux:
+    # Arch, like the LiquidDE installer. The KDE build is the one that ships; the build without
+    # KDE is the Windows code, checked here quickly too.
+    name: Linux (${{ matrix.kde == 'ON' && 'KDE' || 'without KDE' }})
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kde: ['ON', 'OFF']
+    steps:
+      - name: Install packages
+        run: |
+          pacman -Syu --noconfirm --needed git base-devel cmake ninja pkgconf libsodium qtkeychain-qt6 qt6-websockets
+          if [ "${{ matrix.kde }}" = ON ]; then
+            pacman -S --noconfirm --needed extra-cmake-modules kcoreaddons kconfig ki18n kguiaddons knotifications kstatusnotifieritem prison
+          else
+            pacman -S --noconfirm --needed qt6-svg qrencode
+          fi
+      - uses: actions/checkout@v4
+      - name: Build and test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
+                -DBUILD_TESTING=ON -DTIDEDROP_KDE=${{ matrix.kde }}
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Pack
+        if: matrix.kde == 'ON'
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build --strip
+          tar -C stage -czf tidedrop-linux-x86_64-arch.tar.gz usr etc
+      - uses: actions/upload-artifact@v4
+        if: matrix.kde == 'ON'
+        with:
+          name: tidedrop-linux-x86_64-arch
+          path: tidedrop-linux-x86_64-arch.tar.gz
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "TideDrop $GITHUB_REF_NAME" \
+             --generate-notes dist/TideDrop-windows-x64.zip dist/tidedrop-linux-x86_64-arch.tar.gz

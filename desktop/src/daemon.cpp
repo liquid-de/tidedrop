@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "daemon.h"
 
+#include "clipboard.h"
+#include "filenames.h"
+#include "l10n.h"
+#include "secrets.h"
 #include "transfers.h"
 #include "tray.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusMessage>
-#include <QDBusServiceWatcher>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -23,132 +22,55 @@
 #include <QSysInfo>
 #include <QUrl>
 
-#include <KConfigGroup>
-#include <KLocalizedString>
-#include <KNotification>
-#include <KSystemClipboard>
+#if TIDEDROP_KDE
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusServiceWatcher>
+#include <QDesktopServices>
 
-#include <qt6keychain/keychain.h>
+#include <KNotification>
+#endif
+
+#ifdef Q_OS_WIN
+#include "winshell.h"
+#endif
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace
 {
-const auto Wallet = u"TideDrop"_s;
 const auto WalletGroupKey = u"group-key"_s;
 const auto WalletDeviceKey = u"device-private-key"_s;
 const auto OwnMime = u"application/x-tidedrop-id"_s;
-const auto SecretMime = u"x-kde-passwordManagerHint"_s;
+#if TIDEDROP_KDE
 const auto BarService = u"org.kde.liquidshell.TideDropBar"_s;
+#endif
 constexpr int RecentMax = 50;
-
-// The key and the device's private key live in the user's wallet (KWallet, or the Secret
-// Service). TIDEDROP_TEST_KEYSTORE=1 is only for automated tests: the secrets then go into a
-// plain file in XDG_CONFIG_HOME and the wallet is never contacted (it would be the user's real
-// one, even in a separate D-Bus session).
-bool testKeystore()
-{
-    return qEnvironmentVariableIntValue("TIDEDROP_TEST_KEYSTORE") == 1;
-}
-
-KConfigGroup testSecrets()
-{
-    return KSharedConfig::openConfig(u"tidedrop-test-keys"_s, KConfig::SimpleConfig)->group(u"Secrets"_s);
-}
-
-// done(value, error); error is "notfound" when there is no such entry.
-void readSecret(QObject *context, const QString &key, std::function<void(const QString &, const QString &)> done)
-{
-    if (testKeystore()) {
-        const QString v = testSecrets().readEntry(key, QString());
-        QTimer::singleShot(0, context, [v, done] {
-            done(v, v.isEmpty() ? u"notfound"_s : QString());
-        });
-        return;
-    }
-    auto *job = new QKeychain::ReadPasswordJob(Wallet, context);
-    job->setKey(key);
-    QObject::connect(job, &QKeychain::Job::finished, context, [job, done] {
-        if (job->error() == QKeychain::EntryNotFound)
-            return done({}, u"notfound"_s);
-        done(job->textData(), job->error() ? job->errorString() : QString());
-    });
-    job->start();
-}
-
-void writeSecret(QObject *context, const QString &key, const QString &value, std::function<void(const QString &)> done)
-{
-    if (testKeystore()) {
-        auto g = testSecrets();
-        g.writeEntry(key, value);
-        g.sync();
-        QTimer::singleShot(0, context, [done] {
-            done({});
-        });
-        return;
-    }
-    auto *job = new QKeychain::WritePasswordJob(Wallet, context);
-    job->setKey(key);
-    job->setTextData(value);
-    QObject::connect(job, &QKeychain::Job::finished, context, [job, done] {
-        done(job->error() ? job->errorString() : QString());
-    });
-    job->start();
-}
-
-void deleteSecret(QObject *context, const QString &key)
-{
-    if (testKeystore()) {
-        auto g = testSecrets();
-        g.deleteEntry(key);
-        g.sync();
-        return;
-    }
-    auto *job = new QKeychain::DeletePasswordJob(Wallet, context);
-    job->setKey(key);
-    job->start();
-}
 
 QByteArray hashOf(const QByteArray &data)
 {
     return QCryptographicHash::hash(data, QCryptographicHash::Sha256);
 }
 
+#if TIDEDROP_KDE
 QString json(const QJsonValue &v)
 {
     return QString::fromUtf8(v.isArray() ? QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact)
                                          : QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact));
 }
-
-void notifyUser(const QString &event, const QString &title, const QString &text, const QString &path = {})
-{
-    auto *n = new KNotification(event, KNotification::CloseOnTimeout);
-    n->setComponentName(u"tidedropd"_s);
-    n->setTitle(title);
-    n->setText(text);
-    n->setIconName(u"tidedrop"_s);
-    if (!path.isEmpty()) {
-        const QUrl url = QUrl::fromLocalFile(path);
-        auto *open = n->addAction(i18n("Open"));
-        QObject::connect(open, &KNotificationAction::activated, [url] {
-            QDesktopServices::openUrl(url);
-        });
-        auto *show = n->addAction(i18n("Show in Folder"));
-        QObject::connect(show, &KNotificationAction::activated, [url] {
-            QDesktopServices::openUrl(url.adjusted(QUrl::RemoveFilename));
-        });
-    }
-    n->sendEvent();
-}
+#endif
 }
 
 Daemon::Daemon(QObject *parent)
     : QObject(parent)
-    , m_config(KSharedConfig::openConfig(u"tidedroprc"_s))
+    , m_config(openConfig(u"tidedroprc"_s))
     , m_nam(new QNetworkAccessManager(this))
     , m_relay(new Relay(m_nam, this))
+#if TIDEDROP_KDE
     , m_barWatcher(new QDBusServiceWatcher(BarService, QDBusConnection::sessionBus(),
                                            QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this))
+#endif
 {
     m_nam->setAutoDeleteReplies(false);
 
@@ -180,7 +102,7 @@ Daemon::Daemon(QObject *parent)
     m_clipDebounce.setSingleShot(true);
     m_clipDebounce.setInterval(200);
     connect(&m_clipDebounce, &QTimer::timeout, this, &Daemon::onClipboardChanged);
-    connect(KSystemClipboard::instance(), &KSystemClipboard::changed, this, [this](QClipboard::Mode mode) {
+    connect(Clipboard::system(), &SystemClipboard::changed, this, [this](QClipboard::Mode mode) {
         if (mode == QClipboard::Clipboard)
             m_clipDebounce.start();
     });
@@ -191,21 +113,49 @@ Daemon::Daemon(QObject *parent)
         Q_EMIT Changed(u"transfers"_s);
     });
 
+#if TIDEDROP_KDE
     connect(m_barWatcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
         m_tray->update();
     });
     connect(m_barWatcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
         m_tray->update();
     });
+#endif
 
     m_tray = new Tray(this);
 }
 
 Daemon::~Daemon() = default;
 
+void Daemon::notify(const QString &event, const QString &title, const QString &text, const QString &path)
+{
+#if TIDEDROP_KDE
+    auto *n = new KNotification(event, KNotification::CloseOnTimeout);
+    n->setComponentName(u"tidedropd"_s);
+    n->setTitle(title);
+    n->setText(text);
+    n->setIconName(u"tidedrop"_s);
+    if (!path.isEmpty()) {
+        const QUrl url = QUrl::fromLocalFile(path);
+        auto *open = n->addAction(i18n("Open"));
+        QObject::connect(open, &KNotificationAction::activated, [url] {
+            QDesktopServices::openUrl(url);
+        });
+        auto *show = n->addAction(i18n("Show in Folder"));
+        QObject::connect(show, &KNotificationAction::activated, [url] {
+            QDesktopServices::openUrl(url.adjusted(QUrl::RemoveFilename));
+        });
+    }
+    n->sendEvent();
+#else
+    Q_UNUSED(event);
+    m_tray->showMessage(title, text, path);
+#endif
+}
+
 void Daemon::start()
 {
-    const KConfigGroup g = m_config->group(u"General"_s);
+    const ConfigGroup g = m_config->group(u"General"_s);
     m_deviceId = g.readEntry("DeviceId");
     m_server = QUrl(g.readEntry("Server"));
     m_keys.publicKey = g.readEntry("PublicKey");
@@ -216,7 +166,11 @@ void Daemon::start()
 
 bool Daemon::barPresent() const
 {
+#if TIDEDROP_KDE
     return QDBusConnection::sessionBus().interface()->isServiceRegistered(BarService);
+#else
+    return false;
+#endif
 }
 
 // ---------------------------------------------------------------- state
@@ -265,13 +219,13 @@ QString Daemon::statusText() const
 void Daemon::loadSecrets()
 {
     setState(State::Loading);
-    readSecret(this, WalletGroupKey, [this](const QString &groupKey, const QString &error) {
+    Secrets::read(this, WalletGroupKey, [this](const QString &groupKey, const QString &error) {
         if (error == u"notfound"_s)
             return setState(State::Unconfigured);
         if (!error.isEmpty())
             return setState(State::Error, i18n("Can't read TideDrop's key from the wallet: %1", error));
         const QByteArray K = Crypto::unb64(groupKey);
-        readSecret(this, WalletDeviceKey, [this, K](const QString &privateKey, const QString &error) {
+        Secrets::read(this, WalletDeviceKey, [this, K](const QString &privateKey, const QString &error) {
             if (!error.isEmpty() || K.size() != 32)
                 return setState(State::Error, i18n("Can't read TideDrop's key from the wallet: %1", error));
             m_keys.privateKey = privateKey;
@@ -284,10 +238,10 @@ void Daemon::loadSecrets()
 
 void Daemon::saveSecrets(const QByteArray &K, Done done)
 {
-    writeSecret(this, WalletGroupKey, Crypto::b64(K), [this, done](const QString &error) {
+    Secrets::write(this, WalletGroupKey, Crypto::b64(K), [this, done](const QString &error) {
         if (!error.isEmpty())
             return done(i18n("Can't save the key in the wallet: %1", error));
-        writeSecret(this, WalletDeviceKey, m_keys.privateKey, [done](const QString &error) {
+        Secrets::write(this, WalletDeviceKey, m_keys.privateKey, [done](const QString &error) {
             done(error.isEmpty() ? QString() : i18n("Can't save the key in the wallet: %1", error));
         });
     });
@@ -306,8 +260,8 @@ void Daemon::wipe()
     for (auto *t : std::as_const(m_transfers))
         t->cancel();
     for (const auto &key : {WalletGroupKey, WalletDeviceKey})
-        deleteSecret(this, key);
-    KConfigGroup g = m_config->group(u"General"_s);
+        Secrets::remove(this, key);
+    ConfigGroup g = m_config->group(u"General"_s);
     for (const char *key : {"DeviceId", "Server", "PublicKey"})
         g.deleteEntry(key);
     m_config->sync();
@@ -375,7 +329,7 @@ void Daemon::create(const QString &serverText, const QString &registrationToken,
                     wipe();
                     return done(error);
                 }
-                KConfigGroup g = m_config->group(u"General"_s);
+                ConfigGroup g = m_config->group(u"General"_s);
                 g.writeEntry("Server", m_server.toString());
                 g.writeEntry("DeviceId", m_deviceId);
                 g.writeEntry("PublicKey", m_keys.publicKey);
@@ -413,7 +367,7 @@ void Daemon::join(const QString &link, Done done)
                 wipe();
                 return done(error);
             }
-            KConfigGroup g = m_config->group(u"General"_s);
+            ConfigGroup g = m_config->group(u"General"_s);
             g.writeEntry("Server", m_server.toString());
             g.writeEntry("DeviceId", m_deviceId);
             g.writeEntry("PublicKey", m_keys.publicKey);
@@ -523,7 +477,7 @@ void Daemon::onRotated()
 void Daemon::onRemoved()
 {
     wipe();
-    notifyUser(u"removed"_s, i18n("TideDrop"), i18n("This device was removed from your TideDrop devices."));
+    notify(u"removed"_s, i18n("TideDrop"), i18n("This device was removed from your TideDrop devices."));
 }
 
 // ---------------------------------------------------------------- devices
@@ -604,7 +558,7 @@ void Daemon::receiveText(const QJsonObject &item, const QJsonObject &meta)
 {
     const QString id = item.value(u"id"_s).toString();
     const QString text = meta.value(u"text"_s).toString();
-    const KConfigGroup g = m_config->group(u"General"_s);
+    const ConfigGroup g = m_config->group(u"General"_s);
     if (!paused() && g.readEntry("SyncText", true))
         putOnClipboard(id, text, {});
     addRecent({id, u"text"_s, text, {}, {}, nameOf(item.value(u"from"_s).toString()), QDateTime::currentDateTime()});
@@ -616,7 +570,7 @@ void Daemon::receiveBlob(const QJsonObject &item, const QJsonObject &meta)
     const QString id = item.value(u"id"_s).toString();
     const bool isFile = item.value(u"kind"_s).toString() == u"file"_s || meta.value(u"type"_s).toString() == u"file"_s;
     const qint64 size = qint64(meta.value(u"size"_s).toDouble());
-    const KConfigGroup g = m_config->group(u"General"_s);
+    const ConfigGroup g = m_config->group(u"General"_s);
     if (!isFile && (paused() || !g.readEntry("SyncImages", true) || size > g.readEntry("MaxImageMB", 25) * 1024 * 1024)) {
         return finishItem(id);
     }
@@ -632,12 +586,12 @@ void Daemon::receiveBlob(const QJsonObject &item, const QJsonObject &meta)
             m_handled.remove(id); // try again when it's offered again
         if (!error.isEmpty()) {
             if (isFile)
-                notifyUser(u"error"_s, i18n("Couldn't receive %1", dl->name), error);
+                notify(u"error"_s, i18n("Couldn't receive %1", dl->name), error);
             return;
         }
         if (isFile) {
             addRecent({id, u"file"_s, {}, {}, dl->path, from, QDateTime::currentDateTime()});
-            notifyUser(u"fileReceived"_s, i18n("Received from %1", from), QFileInfo(dl->path).fileName(), dl->path);
+            notify(u"fileReceived"_s, i18n("Received from %1", from), QFileInfo(dl->path).fileName(), dl->path);
         } else {
             putOnClipboard(id, {}, dl->data);
             addRecent({id, u"image"_s, {}, dl->data, {}, from, QDateTime::currentDateTime()});
@@ -654,10 +608,7 @@ QString Daemon::uniqueDownloadPath(const QString &rawName) const
         dirPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     QDir().mkpath(dirPath);
     const QDir dir(dirPath);
-    // Only the file's own name, never a path, and nothing hidden.
-    QString name = QFileInfo(rawName).fileName().remove(QLatin1Char('/')).remove(QChar(0)).trimmed();
-    while (name.startsWith(QLatin1Char('.')))
-        name.remove(0, 1);
+    QString name = FileNames::safe(rawName, FileNames::WindowsRules);
     if (name.isEmpty())
         name = i18n("Received file");
     const QFileInfo fi(name);
@@ -679,7 +630,7 @@ void Daemon::putOnClipboard(const QString &itemId, const QString &text, const QB
         m_lastClip = hashOf(text.toUtf8());
     }
     mime->setData(OwnMime, itemId.toLatin1());
-    KSystemClipboard::instance()->setMimeData(mime, QClipboard::Clipboard);
+    Clipboard::system()->setMimeData(mime, QClipboard::Clipboard);
 }
 
 // ---------------------------------------------------------------- sending
@@ -688,11 +639,11 @@ void Daemon::onClipboardChanged()
 {
     if (!configured() || paused())
         return;
-    const QMimeData *mime = KSystemClipboard::instance()->mimeData(QClipboard::Clipboard);
+    const QMimeData *mime = Clipboard::system()->mimeData(QClipboard::Clipboard);
     if (!mime || mime->hasFormat(OwnMime))
         return;
     // Password managers mark what they copy; it never leaves this computer.
-    if (mime->data(SecretMime) == "secret")
+    if (Clipboard::isSecret(mime))
         return;
     // Copied files are sent on purpose (Send to TideDrop), not as a list of local paths.
     if (mime->hasUrls()) {
@@ -702,7 +653,7 @@ void Daemon::onClipboardChanged()
             }))
             return;
     }
-    const KConfigGroup g = m_config->group(u"General"_s);
+    const ConfigGroup g = m_config->group(u"General"_s);
     if (mime->hasImage() && g.readEntry("SyncImages", true)) {
         QByteArray png = mime->data(u"image/png"_s);
         if (png.isEmpty()) {
@@ -776,7 +727,11 @@ void Daemon::sendImage(const QByteArray &png)
 void Daemon::sendFiles(const QStringList &paths)
 {
     if (!configured()) {
-        notifyUser(u"error"_s, i18n("TideDrop isn't set up"), i18n("Set it up in Liquid Settings, or from the TideDrop icon."));
+#if TIDEDROP_KDE
+        notify(u"error"_s, i18n("TideDrop isn't set up"), i18n("Set it up in Liquid Settings, or from the TideDrop icon."));
+#else
+        notify(u"error"_s, i18n("TideDrop isn't set up"), i18n("Set it up from the TideDrop icon in the notification area."));
+#endif
         return;
     }
     const qint64 max = m_config->group(u"General"_s).readEntry("MaxFileMB", 2048) * 1024LL * 1024LL;
@@ -784,17 +739,17 @@ void Daemon::sendFiles(const QStringList &paths)
         const QString path = QUrl(p).isLocalFile() ? QUrl(p).toLocalFile() : p;
         const QFileInfo fi(path);
         if (fi.isDir()) {
-            notifyUser(u"error"_s, i18n("Can't send %1", fi.fileName()), i18n("Folders can't be sent; compress it first."));
+            notify(u"error"_s, i18n("Can't send %1", fi.fileName()), i18n("Folders can't be sent; compress it first."));
             continue;
         }
         auto *file = new QFile(path);
         if (!file->open(QIODevice::ReadOnly)) {
-            notifyUser(u"error"_s, i18n("Can't send %1", fi.fileName()), file->errorString());
+            notify(u"error"_s, i18n("Can't send %1", fi.fileName()), file->errorString());
             delete file;
             continue;
         }
         if (file->size() > max) {
-            notifyUser(u"error"_s, i18n("Can't send %1", fi.fileName()), i18n("It's larger than %1 MB.", max / 1024 / 1024));
+            notify(u"error"_s, i18n("Can't send %1", fi.fileName()), i18n("It's larger than %1 MB.", max / 1024 / 1024));
             delete file;
             continue;
         }
@@ -803,11 +758,11 @@ void Daemon::sendFiles(const QStringList &paths)
                               QJsonObject{{u"type"_s, u"file"_s}, {u"mime"_s, mimeType}, {u"name"_s, fi.fileName()}}, file, this);
         connect(up, &Transfer::finished, this, [this, up](const QString &error) {
             if (!error.isEmpty() && error != i18n("Cancelled"))
-                notifyUser(u"error"_s, i18n("Couldn't send %1", up->name), error);
+                notify(u"error"_s, i18n("Couldn't send %1", up->name), error);
             else if (error.isEmpty() && up->recipients == 0)
-                notifyUser(u"error"_s, i18n("Nothing sent"), i18n("There are no other devices to send %1 to. Add one first.", up->name));
+                notify(u"error"_s, i18n("Nothing sent"), i18n("There are no other devices to send %1 to. Add one first.", up->name));
             else if (error.isEmpty())
-                notifyUser(u"fileSent"_s, i18n("Sent %1", up->name),
+                notify(u"fileSent"_s, i18n("Sent %1", up->name),
                            i18np("It's on its way to your other device.", "It's on its way to your %1 other devices.", up->recipients));
         });
         addTransfer(up);
@@ -852,7 +807,7 @@ void Daemon::copyRecent(const QString &id)
             auto *mime = new QMimeData;
             mime->setUrls({QUrl::fromLocalFile(r.name)});
             mime->setData(OwnMime, id.toLatin1());
-            KSystemClipboard::instance()->setMimeData(mime, QClipboard::Clipboard);
+            Clipboard::system()->setMimeData(mime, QClipboard::Clipboard);
         } else {
             putOnClipboard(id, r.text, r.image);
         }
@@ -871,12 +826,16 @@ void Daemon::setPaused(bool paused)
 void Daemon::setOption(const QString &key, const QVariant &value)
 {
     static const QStringList allowed{u"SyncText"_s, u"SyncImages"_s, u"DeviceName"_s, u"DownloadDir"_s, u"MaxImageMB"_s,
-                                     u"MaxFileMB"_s, u"RecentCount"_s, u"ShowTrayIcon"_s};
+                                     u"MaxFileMB"_s, u"RecentCount"_s, u"ShowTrayIcon"_s, u"StartAtLogin"_s};
     if (!allowed.contains(key))
         return;
-    KConfigGroup g = m_config->group(u"General"_s);
+    ConfigGroup g = m_config->group(u"General"_s);
     g.writeEntry(key, value);
     m_config->sync();
+#ifdef Q_OS_WIN
+    if (key == u"StartAtLogin"_s)
+        WinShell::setStartAtLogin(value.toBool());
+#endif
     if (key == u"DeviceName"_s && configured()) {
         registerDevice([this](const QString &) {
             refreshDevices();
@@ -893,6 +852,7 @@ void Daemon::setOption(const QString &key, const QVariant &value)
 
 // ---------------------------------------------------------------- D-Bus
 
+#if TIDEDROP_KDE
 bool Daemon::delayedReply(const std::function<void(Done)> &op)
 {
     if (!calledFromDBus())
@@ -908,7 +868,7 @@ bool Daemon::delayedReply(const std::function<void(Done)> &op)
 
 QString Daemon::Status()
 {
-    const KConfigGroup g = m_config->group(u"General"_s);
+    const ConfigGroup g = m_config->group(u"General"_s);
     static const char *states[] = {"loading", "unconfigured", "connecting", "online", "offline", "error"};
     return json(QJsonObject{
         {u"state"_s, QString::fromLatin1(states[int(m_state)])},
@@ -1058,3 +1018,4 @@ QString Daemon::Leave()
     });
     return {};
 }
+#endif

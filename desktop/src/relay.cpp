@@ -8,7 +8,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 
-#include <KLocalizedString>
+#include "l10n.h"
 
 Relay::Relay(QNetworkAccessManager *nam, QObject *parent)
     : QObject(parent)

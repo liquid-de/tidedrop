@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tray.h"
 
+#include "clipboard.h"
 #include "daemon.h"
+#include "l10n.h"
+#include "qr.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -20,11 +26,20 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
-#include <KConfigGroup>
-#include <KLocalizedString>
+#if TIDEDROP_KDE
 #include <KStatusNotifierItem>
+#else
+#include "icons.h"
 
-#include <Prison/Barcode>
+#include <QDesktopServices>
+#include <QFileInfo>
+#include <QSystemTrayIcon>
+#include <QUrl>
+#endif
+
+#ifdef Q_OS_WIN
+#include "winshell.h"
+#endif
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -33,6 +48,9 @@ Tray::Tray(Daemon *daemon)
     , m_daemon(daemon)
 {
 }
+
+#if TIDEDROP_KDE
+Tray::~Tray() = default; // the item owns the menu
 
 void Tray::update()
 {
@@ -64,6 +82,65 @@ void Tray::update()
     m_sni->setStatus(m_daemon->configured() ? KStatusNotifierItem::Active : KStatusNotifierItem::Passive);
     m_sni->setToolTip(u"tidedrop"_s, i18n("TideDrop"), m_daemon->statusText());
 }
+#else
+Tray::~Tray()
+{
+    delete m_menu;
+}
+
+void Tray::update()
+{
+    // Always there once started: on Windows it's the only way to reach TideDrop.
+    if (m_daemon->state() == Daemon::State::Loading && !m_icon)
+        return;
+    if (!m_icon) {
+        m_icon = new QSystemTrayIcon(this);
+        m_menu = new QMenu;
+        connect(m_menu, &QMenu::aboutToShow, this, &Tray::buildMenu);
+        m_icon->setContextMenu(m_menu);
+        connect(m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+            if (reason != QSystemTrayIcon::Trigger)
+                return;
+            if (!m_daemon->configured())
+                showSetup();
+            else
+                m_menu->popup(QCursor::pos());
+        });
+        connect(m_icon, &QSystemTrayIcon::messageClicked, this, [this] {
+            if (m_messagePath.isEmpty())
+                return;
+#ifdef Q_OS_WIN
+            WinShell::showInFolder(m_messagePath);
+#else
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_messagePath).absolutePath()));
+#endif
+        });
+    }
+    const bool active = m_daemon->state() == Daemon::State::Online && !m_daemon->paused();
+    m_icon->setIcon(Icons::app(active));
+    m_icon->setToolTip(i18n("TideDrop — %1", m_daemon->statusText()));
+    m_icon->show();
+}
+
+void Tray::showMessage(const QString &title, const QString &text, const QString &path)
+{
+    if (!m_icon)
+        update();
+    if (!m_icon || !QSystemTrayIcon::supportsMessages()) {
+        qInfo().noquote() << "tidedropd:" << title << "—" << text;
+        return;
+    }
+    m_messagePath = path;
+    m_icon->showMessage(title, path.isEmpty() ? text : i18n("%1\nClick to show it in its folder.", text), Icons::app(), 8000);
+}
+
+void Tray::activate()
+{
+    if (!m_daemon->configured())
+        return showSetup();
+    showMessage(i18n("TideDrop is running"), i18n("Find it in the notification area of the taskbar. Its menu has Send Files, your devices and Add Device."));
+}
+#endif
 
 void Tray::buildMenu()
 {
@@ -131,10 +208,16 @@ void Tray::buildMenu()
         m_menu->addAction(QIcon::fromTheme(u"configure"_s), i18n("TideDrop Settings…"), this, [] {
             QProcess::startDetached(u"liquid-settings"_s, {u"tidedrop"_s});
         });
+    } else {
+        m_menu->addAction(QIcon::fromTheme(u"configure"_s), i18n("Settings…"), this, &Tray::showSettings);
     }
+#if TIDEDROP_KDE
     m_menu->addAction(i18n("Hide Icon"), this, [this] {
         m_daemon->setOption(u"ShowTrayIcon"_s, false);
     });
+#else
+    m_menu->addAction(i18n("Quit TideDrop"), qApp, &QCoreApplication::quit);
+#endif
 }
 
 void Tray::sendFiles()
@@ -226,11 +309,10 @@ void Tray::showAddDevice()
                                  "Anyone with this link can read what your devices share, so only use it on your own devices."));
     text->setWordWrap(true);
     layout->addWidget(text);
-    auto qr = Prison::Barcode::create(Prison::QRCode);
-    if (qr) {
-        qr->setData(link);
+    const QImage qr = qrCode(link, 280);
+    if (!qr.isNull()) {
         auto *img = new QLabel;
-        img->setPixmap(QPixmap::fromImage(qr->toImage(QSizeF(280, 280))));
+        img->setPixmap(QPixmap::fromImage(qr));
         img->setAlignment(Qt::AlignCenter);
         img->setStyleSheet(u"background: white; padding: 12px"_s);
         layout->addWidget(img);
@@ -241,10 +323,76 @@ void Tray::showAddDevice()
         // Straight to the system clipboard; it's marked so tidedropd never syncs it.
         auto *mime = new QMimeData;
         mime->setText(link);
-        mime->setData(u"x-kde-passwordManagerHint"_s, "secret");
+        Clipboard::markSecret(mime);
         QApplication::clipboard()->setMimeData(mime);
     });
     connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
     layout->addWidget(buttons);
+    dlg->show();
+}
+
+void Tray::showSettings()
+{
+    if (m_settings) {
+        m_settings->raise();
+        m_settings->activateWindow();
+        return;
+    }
+    const ConfigGroup g = m_daemon->config()->group(u"General"_s);
+    auto *dlg = new QDialog;
+    m_settings = dlg;
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(i18n("TideDrop Settings"));
+    auto *form = new QFormLayout(dlg);
+
+    auto *name = new QLineEdit(m_daemon->deviceName());
+    form->addRow(i18n("This device's name:"), name);
+
+    auto *folder = new QLineEdit(QDir::toNativeSeparators(
+        g.readEntry("DownloadDir", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation))));
+    auto *browse = new QPushButton(i18n("Browse…"));
+    connect(browse, &QPushButton::clicked, dlg, [dlg, folder] {
+        const QString dir = QFileDialog::getExistingDirectory(dlg, i18n("Save Received Files In"), QDir::fromNativeSeparators(folder->text()));
+        if (!dir.isEmpty())
+            folder->setText(QDir::toNativeSeparators(dir));
+    });
+    auto *folderRow = new QHBoxLayout;
+    folderRow->addWidget(folder);
+    folderRow->addWidget(browse);
+    form->addRow(i18n("Save received files in:"), folderRow);
+
+    auto *syncText = new QCheckBox(i18n("Share copied text"));
+    syncText->setChecked(g.readEntry("SyncText", true));
+    auto *syncImages = new QCheckBox(i18n("Share copied images"));
+    syncImages->setChecked(g.readEntry("SyncImages", true));
+    form->addRow(i18n("Clipboard:"), syncText);
+    form->addRow(QString(), syncImages);
+#ifdef Q_OS_WIN
+    auto *startAtLogin = new QCheckBox(i18n("Start TideDrop when I sign in"));
+    startAtLogin->setChecked(g.readEntry("StartAtLogin", true));
+    form->addRow(QString(), startAtLogin);
+#endif
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dlg, [=, this] {
+        const ConfigGroup now = m_daemon->config()->group(u"General"_s);
+        const auto set = [this, &now](const QString &key, const QVariant &value, const QVariant &current) {
+            if (value != current)
+                m_daemon->setOption(key, value);
+        };
+        if (!name->text().trimmed().isEmpty())
+            set(u"DeviceName"_s, name->text().trimmed(), m_daemon->deviceName());
+        const QString dir = QDir::fromNativeSeparators(folder->text().trimmed());
+        if (!dir.isEmpty())
+            set(u"DownloadDir"_s, dir, now.readEntry("DownloadDir", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)));
+        set(u"SyncText"_s, syncText->isChecked(), now.readEntry("SyncText", true));
+        set(u"SyncImages"_s, syncImages->isChecked(), now.readEntry("SyncImages", true));
+#ifdef Q_OS_WIN
+        set(u"StartAtLogin"_s, startAtLogin->isChecked(), now.readEntry("StartAtLogin", true));
+#endif
+        dlg->accept();
+    });
     dlg->show();
 }

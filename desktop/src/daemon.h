@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tidedropd's core: watches the clipboard and sends what's copied, puts what arrives on the
-// clipboard or in Downloads, keeps the device list, and offers all of it on D-Bus
-// (org.kde.tidedrop /TideDrop) for the Liquid Shell top bar, Liquid Settings and the tray.
+// clipboard or in Downloads, keeps the device list, and (in the KDE build) offers all of it on
+// D-Bus (org.kde.tidedrop /TideDrop) for the Liquid Shell top bar, Liquid Settings and the tray.
 #pragma once
 
 #include "crypto.h"
 #include "relay.h"
+#include "settings.h"
 
-#include <QDBusContext>
-#include <QDBusVariant>
 #include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
@@ -17,7 +16,10 @@
 #include <QTimer>
 #include <QUrl>
 
-#include <KSharedConfig>
+#if TIDEDROP_KDE
+#include <QDBusContext>
+#include <QDBusVariant>
+#endif
 
 #include <functional>
 
@@ -26,7 +28,10 @@ class QNetworkAccessManager;
 class Transfer;
 class Tray;
 
-class Daemon : public QObject, protected QDBusContext
+class Daemon : public QObject
+#if TIDEDROP_KDE
+    , protected QDBusContext
+#endif
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.tidedrop")
@@ -81,9 +86,13 @@ public:
     {
         return m_server;
     }
-    KSharedConfig::Ptr config() const
+    ConfigPtr config() const
     {
         return m_config;
+    }
+    Tray *tray() const
+    {
+        return m_tray;
     }
 
     using Done = std::function<void(const QString &error)>;
@@ -97,7 +106,10 @@ public:
     void setOption(const QString &key, const QVariant &value);
     QString pairingLink() const;
     bool barPresent() const;
+    // A desktop notification. path: a received file, offered to open or show in its folder.
+    void notify(const QString &event, const QString &title, const QString &text, const QString &path = {});
 
+#if TIDEDROP_KDE
 public Q_SLOTS:
     // D-Bus. JSON strings keep the interface easy to use from C++, QML and the shell.
     Q_SCRIPTABLE QString Status();
@@ -117,6 +129,7 @@ public Q_SLOTS:
     Q_SCRIPTABLE QString Join(const QString &link);
     Q_SCRIPTABLE QString RemoveDevice(const QString &id);
     Q_SCRIPTABLE QString Leave();
+#endif
 
 Q_SIGNALS:
     // what: status, devices, recent, transfers
@@ -145,14 +158,18 @@ private:
     QString nameOf(const QString &deviceId) const;
     QString uniqueDownloadPath(const QString &name) const;
     void putOnClipboard(const QString &itemId, const QString &text, const QByteArray &png);
-    bool delayedReply(const std::function<void(Done)> &op);
     void emitTransfersThrottled();
+#if TIDEDROP_KDE
+    bool delayedReply(const std::function<void(Done)> &op);
+#endif
 
-    KSharedConfig::Ptr m_config;
+    ConfigPtr m_config;
     QNetworkAccessManager *m_nam;
     Relay *m_relay;
     Tray *m_tray = nullptr;
+#if TIDEDROP_KDE
     QDBusServiceWatcher *m_barWatcher;
+#endif
 
     State m_state = State::Loading;
     QString m_error;

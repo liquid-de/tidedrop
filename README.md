@@ -10,6 +10,8 @@ ciphertext, and deletes it as soon as every device has it.
   dropping them on the TideDrop icon in the Liquid Shell top bar, or *Send Files…* in its menu.
 - **Linux PCs** run `tidedropd`, with a tray icon (or the icon in the Liquid Shell top bar) and
   a page in Liquid Settings.
+- **Windows PCs** run the same `tidedropd`, with an icon in the notification area and *TideDrop*
+  in Explorer's *Send to* menu.
 - **iPhone** (or any phone) uses the web app: open the pairing link, add it to the Home Screen.
 
 The parts:
@@ -18,7 +20,7 @@ The parts:
 |---|---|
 | `server/` | The relay (Node). Serves the API, the WebSocket and the web app. |
 | `web/` | The phone web app (plain HTML and JavaScript, libsodium.js). |
-| `desktop/` | `tidedropd`, the desktop daemon (C++, Qt 6, KDE Frameworks 6). |
+| `desktop/` | `tidedropd`, the desktop daemon (C++, Qt 6; KDE Frameworks 6 on Linux). |
 | `servicemenu/` | *Send to TideDrop* for Dolphin and Scouter. |
 | `deploy/` | Docker Compose, nginx site and `app.env` example for the server. |
 | `PROTOCOL.md` | The protocol and its crypto; `test-vectors.json` checks every client against it. |
@@ -134,6 +136,70 @@ tidedropd --send file1 file2     # send files (hands them to the running daemon)
 tidedropd --join 'https://tidedrop.marakusa.me/#pair=…'
 ```
 
+## Windows
+
+The Windows build of `tidedropd` uses only Qt, libsodium and libqrencode: no KDE Frameworks and
+no D-Bus. Ready-made builds come from GitHub Actions (see *Automatic builds* below). To build
+it yourself, install [MSYS2](https://www.msys2.org), open its **UCRT64** shell (*MSYS2 UCRT64* in
+the Start menu, not the plain MSYS2 one), and install the tools and libraries:
+
+```bash
+pacman -S --needed git zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,qt6-base,qt6-websockets,qt6-svg,libsodium}
+```
+
+Then get the code and build it (your Windows folders are under `/c/Users/…` in that shell):
+
+```bash
+git clone https://github.com/Marakusa/tidedrop.git && cd tidedrop
+```
+
+```bash
+bash desktop/windows/package.sh
+```
+
+That builds libqrencode (MSYS2 has no UCRT64 package of it), builds and tests `tidedropd`, and
+makes `build-windows/TideDrop-windows-x64.zip`: a folder with `tidedropd.exe` and the DLLs it
+needs.
+
+**Installing:** unzip the folder somewhere it can stay (for example
+`%LOCALAPPDATA%\Programs\TideDrop`) and run `tidedropd.exe`. Each time it starts it adds itself
+to the Start menu and to Explorer's *Send to* menu, and to starting at sign-in (turn that off in
+*Settings…*). The first time, it opens the setup window: join with a link from *Add Device…* on
+another device, or create your group with the server address and registration token.
+
+Its icon is in the notification area (under the ^ if Windows hides it): click it for the menu
+with *Send Files…*, recent items, your devices, *Add Device…* and *Settings…*. Starting
+`tidedropd.exe` again while it runs shows where it is.
+
+- The group key and this device's private key are in the Credential Manager (*Windows
+  Credentials*, as `TideDrop/…`); settings in `%LOCALAPPDATA%\TideDrop\tidedroprc`. Received
+  files go to `Downloads`.
+- Copies that password managers mark as secret (`ExcludeClipboardContentFromMonitorProcessing`,
+  or kept out of Windows' clipboard history) aren't shared. The *Add Device* link it copies is
+  marked the same way.
+- From a terminal: `tidedropd.exe file1 file2` sends files, `tidedropd.exe --join "<link>"` joins.
+- **Uninstalling:** choose *Leave…* in the menu if the key should be forgotten, quit TideDrop,
+  run `tidedropd.exe --uninstall` (removes the Start menu entry, *Send to* and starting at
+  sign-in), and delete the folder.
+
+## Automatic builds
+
+`.github/workflows/build.yml` runs on GitHub Actions for every push and pull request that changes
+the desktop side:
+
+- **Windows:** builds and tests in MSYS2 and keeps `TideDrop-windows-x64.zip`.
+- **Linux:** builds and tests on Arch, both the KDE build and the one without KDE (the Windows
+  code, checked quickly), and keeps the KDE build as `tidedrop-linux-x86_64-arch.tar.gz`: the
+  installed files under `usr/` and `etc/`, for Arch-based systems with the packages from *Desktop* above. The
+  LiquidDE installer is still the usual way to install on Linux.
+
+Each run's builds are under *Actions →* the run *→ Artifacts*. To publish a release with both
+attached, push a version tag:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
 ## iPhone
 
 1. On a PC, *Add Device…*, and scan the QR code with the Camera app. The web app opens and
@@ -158,7 +224,8 @@ more device). The text is in the part after `#`, so it doesn't reach the server 
 
 ## Removing a device
 
-On a PC: *Remove…* next to it in the device list (top bar, Liquid Settings or the tray menu).
+On a PC: *Remove…* next to it in the device list (top bar, Liquid Settings or the tray menu;
+on Windows, the menu of the icon in the notification area).
 The other devices switch to a new key; one that was offline picks it up when it comes back,
 within 30 days. A device can also leave by itself: *Leave…* on a PC, *Remove This iPhone…* in
 the web app.

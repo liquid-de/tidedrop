@@ -7,20 +7,52 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(ECM 6.0 REQUIRED NO_MODULE)
-list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
-include(KDEInstallDirs)
-include(KDECMakeSettings)
-include(KDECompilerSettings NO_POLICY_SCOPE)
-include(ECMAddTests)
+# On Linux tidedropd is a KDE program: KDE Frameworks for config, notifications, the tray icon
+# and the QR code, and D-Bus for the Liquid Shell top bar and Liquid Settings. Without KDE (the
+# Windows build) it needs only Qt, libsodium and libqrencode.
+if(WIN32)
+    set(_kde_default OFF)
+else()
+    set(_kde_default ON)
+endif()
+option(TIDEDROP_KDE "Build tidedropd with KDE Frameworks and D-Bus" ${_kde_default})
 
-find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets DBus Test)
-find_package(KF6 6.0 REQUIRED COMPONENTS CoreAddons Config I18n GuiAddons Notifications StatusNotifierItem Prison)
-find_package(Qt6Keychain REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.18)
 
+if(TIDEDROP_KDE)
+    find_package(ECM 6.0 REQUIRED NO_MODULE)
+    list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
+    include(KDEInstallDirs)
+    include(KDECMakeSettings)
+    include(KDECompilerSettings NO_POLICY_SCOPE)
+    include(ECMAddTests)
+
+    find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets DBus Test)
+    find_package(KF6 6.0 REQUIRED COMPONENTS CoreAddons Config I18n GuiAddons Notifications StatusNotifierItem Prison)
+    find_package(Qt6Keychain REQUIRED)
+else()
+    include(GNUInstallDirs)
+    include(CTest)
+
+    find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets Svg Test)
+    if(NOT WIN32)
+        # Windows keeps the keys in the Credential Manager itself.
+        find_package(Qt6Keychain REQUIRED)
+    endif()
+    pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
+
+    # The same strictness KDECompilerSettings gives the KDE build, so code works in both.
+    add_compile_definitions(QT_NO_KEYWORDS QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII QT_NO_URL_CAST_FROM_STRING
+                            QT_NO_CAST_FROM_BYTEARRAY QT_USE_QSTRINGBUILDER)
+    if(WIN32)
+        add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    endif()
+endif()
+
 add_subdirectory(desktop)
 
-# "Send to TideDrop" in Dolphin, Scouter and other apps that show KDE service menus.
-install(PROGRAMS servicemenu/tidedrop-send.desktop DESTINATION ${KDE_INSTALL_DATADIR}/kio/servicemenus)
+if(TIDEDROP_KDE)
+    # "Send to TideDrop" in Dolphin, Scouter and other apps that show KDE service menus.
+    install(PROGRAMS servicemenu/tidedrop-send.desktop DESTINATION ${KDE_INSTALL_DATADIR}/kio/servicemenus)
+endif()

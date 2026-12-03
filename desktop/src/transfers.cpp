@@ -5,7 +5,7 @@
 #include <QIODevice>
 #include <QNetworkReply>
 
-#include <KLocalizedString>
+#include "l10n.h"
 
 Upload::Upload(Relay *relay, const Crypto::Group &group, const QString &deviceId, const QString &kind, QJsonObject meta, QIODevice *source, QObject *parent)
     : Transfer(parent)
