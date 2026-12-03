@@ -144,7 +144,7 @@ it yourself, install [MSYS2](https://www.msys2.org), open its **UCRT64** shell (
 the Start menu, not the plain MSYS2 one), and install the tools and libraries:
 
 ```bash
-pacman -S --needed git zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,qt6-base,qt6-websockets,qt6-svg,libsodium}
+pacman -S --needed git zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,qt6-base,qt6-websockets,qt6-svg,libsodium,nsis}
 ```
 
 Then get the code and build it (your Windows folders are under `/c/Users/…` in that shell):
@@ -158,14 +158,19 @@ bash desktop/windows/package.sh
 ```
 
 That builds libqrencode (MSYS2 has no UCRT64 package of it), builds and tests `tidedropd`, and
-makes `build-windows/TideDrop-windows-x64.zip`: a folder with `tidedropd.exe` and the DLLs it
-needs.
+makes two things in `build-windows/`:
 
-**Installing:** unzip the folder somewhere it can stay (for example
-`%LOCALAPPDATA%\Programs\TideDrop`) and run `tidedropd.exe`. Each time it starts it adds itself
-to the Start menu and to Explorer's *Send to* menu, and to starting at sign-in (turn that off in
-*Settings…*). The first time, it opens the setup window: join with a link from *Add Device…* on
-another device, or create your group with the server address and registration token.
+- `TideDrop-Setup-<version>.exe`, the **installer**: one file to download and run. It installs
+  for you only, without administrator rights, into `%LOCALAPPDATA%\Programs\TideDrop`. It
+  adds TideDrop to the Start menu, Explorer's *Send to* menu and starting at sign-in, and puts
+  an uninstaller in *Settings → Apps*. Running a newer one updates it in place.
+- `TideDrop-windows-x64.zip`, the same files without an installer. Unzip the folder somewhere
+  it can stay and run `tidedropd.exe`. Each time it starts it adds itself to the Start menu,
+  *Send to* and starting at sign-in.
+
+Starting at sign-in can be turned off in *Settings…*. The first time it starts, TideDrop opens
+the setup window: join with a link from *Add Device…* on another device, or create your group
+with the server address and registration token.
 
 Its icon is in the notification area (under the ^ if Windows hides it): click it for the menu
 with *Send Files…*, recent items, your devices, *Add Device…* and *Settings…*. Starting
@@ -178,9 +183,10 @@ with *Send Files…*, recent items, your devices, *Add Device…* and *Settings�
   or kept out of Windows' clipboard history) aren't shared. The *Add Device* link it copies is
   marked the same way.
 - From a terminal: `tidedropd.exe file1 file2` sends files, `tidedropd.exe --join "<link>"` joins.
-- **Uninstalling:** choose *Leave…* in the menu if the key should be forgotten, quit TideDrop,
-  run `tidedropd.exe --uninstall` (removes the Start menu entry, *Send to* and starting at
-  sign-in), and delete the folder.
+- **Uninstalling:** choose *Leave…* in the menu first if the key should be forgotten (otherwise
+  it stays in the Credential Manager, and a reinstall is still in your group). Then uninstall
+  TideDrop in *Settings → Apps*. For the zip: quit TideDrop, run `tidedropd.exe --uninstall`
+  (removes the Start menu entry, *Send to* and starting at sign-in), and delete the folder.
 
 ## Automatic builds
 
@@ -188,14 +194,15 @@ with *Send Files…*, recent items, your devices, *Add Device…* and *Settings�
 other than `main` that change the desktop side, for version tags, and when started by hand
 (*Actions → Build → Run workflow*). Pushes to `main` don't start it.
 
-- **Windows:** builds and tests in MSYS2 and keeps `TideDrop-windows-x64.zip`.
+- **Windows:** builds and tests in MSYS2 and keeps the installer `TideDrop-Setup-<version>.exe`
+  and `TideDrop-windows-x64.zip`.
 - **Linux:** builds and tests on Arch, both the KDE build and the one without KDE (the Windows
   code, checked quickly), and keeps the KDE build as `tidedrop-linux-x86_64-arch.tar.gz`: the
   installed files under `usr/` and `etc/`, for Arch-based systems with the packages from
   *Desktop* above. The LiquidDE installer is still the usual way to install on Linux.
 
 Each run's builds are under *Actions →* the run *→ Artifacts*. To publish a release with both
-attached, push a version tag:
+attached (the installer, the Windows zip and the Linux archive), push a version tag:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0

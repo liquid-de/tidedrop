@@ -30,12 +30,16 @@ jobs:
             git zip
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-websockets mingw-w64-ucrt-x86_64-qt6-svg
-            mingw-w64-ucrt-x86_64-libsodium
+            mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-nsis
       - run: bash desktop/windows/package.sh build-windows
       - uses: actions/upload-artifact@v4
         with:
           name: TideDrop-windows-x64
           path: build-windows/TideDrop-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TideDrop-Setup
+          path: build-windows/TideDrop-Setup-*.exe
 
   linux:
     # Arch, like the LiquidDE installer. The KDE build is the one that ships; the build without
@@ -93,4 +97,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "TideDrop $GITHUB_REF_NAME" \
-             --generate-notes dist/TideDrop-windows-x64.zip dist/tidedrop-linux-x86_64-arch.tar.gz
+             --generate-notes dist/TideDrop-Setup-*.exe dist/TideDrop-windows-x64.zip dist/tidedrop-linux-x86_64-arch.tar.gz

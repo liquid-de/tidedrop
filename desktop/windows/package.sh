@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds tidedropd for Windows and packs it, with everything it needs to run, into
-# TideDrop-windows-x64.zip. Run it in an MSYS2 UCRT64 shell (see README.md for the packages):
+# TideDrop-windows-x64.zip and the installer TideDrop-Setup-<version>.exe. Run it in an MSYS2
+# UCRT64 shell (see README.md for the packages):
 #
 #   bash desktop/windows/package.sh [build-folder]
 set -euo pipefail
@@ -46,3 +47,9 @@ cp "$root/README.md" "$app/README.md"
 rm -f "$out/TideDrop-windows-x64.zip"
 (cd "$out" && zip -qr TideDrop-windows-x64.zip TideDrop)
 echo "Built $out/TideDrop-windows-x64.zip"
+
+version=$(sed -nE 's/^project\(tidedrop VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$root/CMakeLists.txt")
+rm -f "$out"/TideDrop-Setup-*.exe
+makensis -V2 -DVERSION="$version" -DSRCDIR="$(cygpath -w "$app")" \
+    -DOUTFILE="$(cygpath -w "$out/TideDrop-Setup-$version.exe")" "$(cygpath -w "$root/desktop/windows/installer.nsi")"
+echo "Built $out/TideDrop-Setup-$version.exe"
