@@ -191,8 +191,9 @@ with *Send Files…*, recent items, your devices, *Add Device…* and *Settings�
 ## Automatic builds
 
 `.github/workflows/build.yml` runs on GitHub Actions for pull requests and pushes to branches
-other than `main` that change the desktop side, for version tags, and when started by hand
-(*Actions → Build → Run workflow*). Pushes to `main` don't start it.
+other than `main` and `prod` that change the desktop side, for version tags, and when started by
+hand (*Actions → Build → Run workflow*). Pushes to `main` and `prod` don't start it (`prod` only
+deploys the relay, through Jenkins).
 
 - **Windows:** builds and tests in MSYS2 and keeps the installer `TideDrop-Setup-<version>.exe`
   and `TideDrop-windows-x64.zip`.

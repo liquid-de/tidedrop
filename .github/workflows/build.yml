@@ -1,12 +1,13 @@
-# Builds and tests tidedropd for Windows and Linux on pushes to branches other than main and on
-# pull requests that touch the desktop side, and when started by hand (Actions → Build → Run
-# workflow). Each build is kept as an artifact (Actions → the run → Artifacts). Pushing a tag like
-# v0.2.0 builds too and makes a GitHub Release with both attached.
+# Builds and tests tidedropd for Windows and Linux on pushes to branches other than main and prod
+# (prod only deploys the relay, through Jenkins), on pull requests that touch the desktop side, and
+# when started by hand (Actions → Build → Run workflow). Each build is kept as an artifact (Actions
+# → the run → Artifacts). Pushing a tag like v0.2.0 builds too and makes a GitHub Release with the
+# builds attached.
 name: Build
 
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, prod]
     tags: ['v*']
     paths: ['desktop/**', 'servicemenu/**', 'CMakeLists.txt', 'test-vectors.json', '.github/workflows/build.yml']
   pull_request:
