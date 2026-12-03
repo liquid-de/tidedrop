@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=TideDrop
+GenericName=Shared Clipboard
+Comment=Share your clipboard and send files between your devices, end-to-end encrypted
+Exec=tidedropd
+Icon=tidedrop
+Categories=Qt;KDE;Utility;
+Keywords=clipboard;sync;airdrop;send;share;
+NoDisplay=true
+X-KDE-autostart-phase=2
+X-DBUS-ServiceName=org.kde.tidedrop

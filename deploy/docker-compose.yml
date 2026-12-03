@@ -1,0 +1,20 @@
+# Production deployment of the TideDrop relay. The Jenkinsfile builds the image and runs this
+# with a fixed project name:
+#   TIDEDROP_TAG=<build> docker compose -p tidedrop -f deploy/docker-compose.yml up -d
+# The port is published on 127.0.0.1 only: nginx forwards tidedrop.marakusa.me to it
+# (deploy/nginx/tidedrop.marakusa.me.conf). Docker bypasses ufw, so never publish it as plain "4890:…".
+services:
+  relay:
+    image: marakusa/tidedrop:${TIDEDROP_TAG:-latest}
+    # REGISTRATION_TOKEN (and optional limits) live only on the VPS; see app.env.example
+    env_file: /opt/tidedrop/app.env
+    ports:
+      - "127.0.0.1:4890:8787"
+    volumes:
+      # Only ciphertext waiting to be delivered; items are deleted once every device has them
+      - tidedrop-data:/data
+    restart: unless-stopped
+    init: true
+
+volumes:
+  tidedrop-data:

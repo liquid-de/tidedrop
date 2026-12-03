@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tidedropd's core: watches the clipboard and sends what's copied, puts what arrives on the
+// clipboard or in Downloads, keeps the device list, and offers all of it on D-Bus
+// (org.kde.tidedrop /TideDrop) for the Liquid Shell top bar, Liquid Settings and the tray.
+#pragma once
+
+#include "crypto.h"
+#include "relay.h"
+
+#include <QDBusContext>
+#include <QDBusVariant>
+#include <QDateTime>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QTimer>
+#include <QUrl>
+
+#include <KSharedConfig>
+
+#include <functional>
+
+class QDBusServiceWatcher;
+class QNetworkAccessManager;
+class Transfer;
+class Tray;
+
+class Daemon : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.tidedrop")
+public:
+    enum class State { Loading, Unconfigured, Connecting, Online, Offline, Error };
+
+    struct Device {
+        QString id;
+        QString name;
+        QString publicKey;
+        bool online = false;
+        qint64 lastSeen = 0;
+    };
+    struct Recent {
+        QString id;
+        QString type;          // text, image, file
+        QString text;          // text items
+        QByteArray image;      // PNG, image items
+        QString name;          // file items: the saved path
+        QString from;          // device name, empty for this device
+        QDateTime time;
+    };
+
+    explicit Daemon(QObject *parent = nullptr);
+    ~Daemon() override;
+    void start();
+
+    State state() const
+    {
+        return m_state;
+    }
+    bool configured() const
+    {
+        return !m_K.isEmpty();
+    }
+    bool paused() const;
+    QString statusText() const;
+    QString deviceId() const
+    {
+        return m_deviceId;
+    }
+    QString deviceName() const;
+    const QList<Device> &devices() const
+    {
+        return m_devices;
+    }
+    const QList<Recent> &recent() const
+    {
+        return m_recent;
+    }
+    QUrl server() const
+    {
+        return m_server;
+    }
+    KSharedConfig::Ptr config() const
+    {
+        return m_config;
+    }
+
+    using Done = std::function<void(const QString &error)>;
+    void create(const QString &server, const QString &registrationToken, Done done);
+    void join(const QString &link, Done done);
+    void removeDevice(const QString &id, Done done);
+    void leave(Done done);
+    void sendFiles(const QStringList &paths);
+    void copyRecent(const QString &id);
+    void setPaused(bool paused);
+    void setOption(const QString &key, const QVariant &value);
+    QString pairingLink() const;
+    bool barPresent() const;
+
+public Q_SLOTS:
+    // D-Bus. JSON strings keep the interface easy to use from C++, QML and the shell.
+    Q_SCRIPTABLE QString Status();
+    Q_SCRIPTABLE QString Devices();
+    Q_SCRIPTABLE QString RecentItems();
+    Q_SCRIPTABLE QString Transfers();
+    Q_SCRIPTABLE void Copy(const QString &id);
+    Q_SCRIPTABLE void SendFiles(const QStringList &paths);
+    Q_SCRIPTABLE void SendText(const QString &text);
+    Q_SCRIPTABLE void CancelTransfer(const QString &id);
+    Q_SCRIPTABLE void SetPaused(bool paused);
+    Q_SCRIPTABLE void SetOption(const QString &key, const QDBusVariant &value);
+    Q_SCRIPTABLE void ClearRecent();
+    Q_SCRIPTABLE QString PairingLink();
+    // These return an error message, empty on success.
+    Q_SCRIPTABLE QString Create(const QString &server, const QString &registrationToken);
+    Q_SCRIPTABLE QString Join(const QString &link);
+    Q_SCRIPTABLE QString RemoveDevice(const QString &id);
+    Q_SCRIPTABLE QString Leave();
+
+Q_SIGNALS:
+    // what: status, devices, recent, transfers
+    Q_SCRIPTABLE void Changed(const QString &what);
+
+private:
+    void setState(State s, const QString &error = {});
+    void loadSecrets();
+    void applyKey(const QByteArray &K);
+    void saveSecrets(const QByteArray &K, Done done);
+    void wipe();
+    void registerDevice(Done done);
+    void refreshDevices();
+    void fetchWaiting();
+    void onItem(const QJsonObject &item);
+    void onRotated();
+    void onRemoved();
+    void receiveText(const QJsonObject &item, const QJsonObject &meta);
+    void receiveBlob(const QJsonObject &item, const QJsonObject &meta);
+    void finishItem(const QString &id);
+    void onClipboardChanged();
+    void sendText(const QString &text);
+    void sendImage(const QByteArray &png);
+    void addTransfer(Transfer *t);
+    void addRecent(Recent r);
+    QString nameOf(const QString &deviceId) const;
+    QString uniqueDownloadPath(const QString &name) const;
+    void putOnClipboard(const QString &itemId, const QString &text, const QByteArray &png);
+    bool delayedReply(const std::function<void(Done)> &op);
+    void emitTransfersThrottled();
+
+    KSharedConfig::Ptr m_config;
+    QNetworkAccessManager *m_nam;
+    Relay *m_relay;
+    Tray *m_tray = nullptr;
+    QDBusServiceWatcher *m_barWatcher;
+
+    State m_state = State::Loading;
+    QString m_error;
+    QByteArray m_K;
+    Crypto::Group m_group;
+    Crypto::KeyPair m_keys;
+    QString m_deviceId;
+    QUrl m_server;
+
+    QList<Device> m_devices;
+    QList<Recent> m_recent;
+    QList<Transfer *> m_transfers;
+    QSet<QString> m_handled;            // item ids being or already handled
+    QByteArray m_lastClip;              // hash of what's on the clipboard because of us
+    QString m_pendingText;              // copied while offline; sent when back
+    QTimer m_clipDebounce;
+    QTimer m_transferThrottle;
+};

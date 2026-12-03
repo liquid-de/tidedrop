@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f7fbf">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TideDrop">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>TideDrop</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icon.svg" alt="" class="logo">
+    <h1>TideDrop</h1>
+    <span id="status" class="status" aria-live="polite"></span>
+  </header>
+
+  <section id="loading" class="card"><p>Starting…</p></section>
+
+  <section id="unpaired" class="card" hidden>
+    <h2>Not set up</h2>
+    <p>On your computer, open TideDrop in the top bar (or Liquid Settings → TideDrop) and choose
+       <b>Add Device</b>. Scan the code with the Camera, and this page opens already linked.</p>
+    <p class="note">Everything is encrypted on your devices. The server only passes it along and
+       deletes it once your devices have it.</p>
+  </section>
+
+  <section id="pair" class="card" hidden>
+    <h2>Add this iPhone</h2>
+    <label for="name">Name for this device</label>
+    <input id="name" autocomplete="off" maxlength="60">
+    <button id="pair-button" class="primary">Add</button>
+    <p class="note">Only continue if you opened this link from one of your own devices.</p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card send">
+      <button id="paste" class="primary">Paste &amp; Send</button>
+      <label class="button" for="files">Send Photos or Files</label>
+      <input id="files" type="file" multiple hidden>
+      <details>
+        <summary>Type something</summary>
+        <textarea id="text" rows="4" placeholder="Text to send"></textarea>
+        <button id="send-text">Send</button>
+      </details>
+      <progress id="progress" hidden max="1" value="0"></progress>
+    </div>
+
+    <h2 class="section">Received</h2>
+    <ul id="items" class="items"></ul>
+    <p id="empty" class="note center">Things you copy on your computer show up here.</p>
+    <button id="clear" class="link" hidden>Clear</button>
+
+    <h2 class="section">Devices</h2>
+    <ul id="devices" class="card list"></ul>
+    <button id="leave" class="link danger">Remove This iPhone…</button>
+  </section>
+
+  <p id="error" class="error" hidden></p>
+</main>
+<template id="item-template">
+  <li class="card item">
+    <div class="meta"><span class="from"></span> · <time></time></div>
+    <div class="body"></div>
+    <div class="actions"></div>
+  </li>
+</template>
+</body>
+</html>

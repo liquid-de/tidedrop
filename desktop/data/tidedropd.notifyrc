@@ -1,0 +1,24 @@
+[Global]
+IconName=tidedrop
+Name=TideDrop
+Comment=Shared clipboard and file sending
+
+[Event/fileReceived]
+Name=File received
+Comment=A file arrived from another device and was saved
+Action=Popup
+
+[Event/fileSent]
+Name=File sent
+Comment=A file finished uploading to your other devices
+Action=Popup
+
+[Event/error]
+Name=Problem
+Comment=Something couldn't be sent or received
+Action=Popup
+
+[Event/removed]
+Name=Device removed
+Comment=This device was removed from your TideDrop devices
+Action=Popup

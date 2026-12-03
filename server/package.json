@@ -1,0 +1,21 @@
+{
+  "name": "tidedrop-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TideDrop relay: stores and forwards end-to-end encrypted clipboard items between your devices",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/",
+    "vectors": "node scripts/make-vectors.js"
+  },
+  "dependencies": {
+    "libsodium-wrappers": "^0.7.16",
+    "ws": "^8.23.1"
+  }
+}
