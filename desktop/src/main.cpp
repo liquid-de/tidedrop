@@ -6,6 +6,7 @@
 #include "daemon.h"
 #include "l10n.h"
 #include "tray.h"
+#include "version.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -93,14 +94,14 @@ int main(int argc, char **argv)
     app.setQuitOnLastWindowClosed(false);
 #if TIDEDROP_KDE
     KLocalizedString::setApplicationDomain("tidedrop");
-    KAboutData about(u"tidedropd"_s, i18n("TideDrop"), u"0.1.0"_s, i18n("Shared clipboard and file sending between your devices"),
-                     KAboutLicense::GPL_V3);
+    KAboutData about(u"tidedropd"_s, i18n("TideDrop"), QStringLiteral(TIDEDROP_VERSION_STRING),
+                     i18n("Shared clipboard and file sending between your devices"), KAboutLicense::GPL_V3);
     about.setDesktopFileName(u"org.kde.tidedrop"_s);
     KAboutData::setApplicationData(about);
     const QString description = about.shortDescription();
 #else
     app.setApplicationName(u"tidedropd"_s);
-    app.setApplicationVersion(u"0.1.0"_s);
+    app.setApplicationVersion(QStringLiteral(TIDEDROP_VERSION_STRING));
     app.setWindowIcon(Icons::app());
     const QString description = i18n("Shared clipboard and file sending between your devices");
 #endif
@@ -108,6 +109,7 @@ int main(int argc, char **argv)
     QCommandLineParser parser;
     parser.setApplicationDescription(description);
     parser.addHelpOption();
+    parser.addVersionOption();
     parser.addOption({u"send"_s, i18n("Send the given files to your other devices (also the default when files are given).")});
     parser.addOption({u"join"_s, i18n("Set this device up with a link from Add Device."), u"link"_s});
 #ifdef Q_OS_WIN

@@ -20,6 +20,8 @@ add_executable(tidedropd
     src/tray.cpp
 )
 target_link_libraries(tidedropd PRIVATE tidedropcore Qt6::Widgets)
+configure_file(src/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
+target_include_directories(tidedropd PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 if(TIDEDROP_KDE)
     target_compile_definitions(tidedropcore PUBLIC TIDEDROP_KDE=1)
@@ -50,7 +52,8 @@ else()
     if(WIN32)
         # No console window; the icon and version for Explorer; the Credential Manager.
         set_target_properties(tidedropd PROPERTIES WIN32_EXECUTABLE ON)
-        target_sources(tidedropd PRIVATE src/winshell.cpp data/windows/tidedropd.rc)
+        configure_file(data/windows/tidedropd.rc.in ${CMAKE_CURRENT_BINARY_DIR}/tidedropd.rc @ONLY)
+        target_sources(tidedropd PRIVATE src/winshell.cpp ${CMAKE_CURRENT_BINARY_DIR}/tidedropd.rc)
         target_link_libraries(tidedropd PRIVATE advapi32)
     else()
         target_link_libraries(tidedropd PRIVATE Qt6Keychain::Qt6Keychain)

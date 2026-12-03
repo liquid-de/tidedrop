@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Made by CMake from TIDEDROP_VERSION (see the top-level CMakeLists.txt).
+#pragma once
+
+#define TIDEDROP_VERSION_STRING "@PROJECT_VERSION@"

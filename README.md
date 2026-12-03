@@ -164,7 +164,7 @@ makes two things in `build-windows/`:
   for you only, without administrator rights, into `%LOCALAPPDATA%\Programs\TideDrop`. It
   adds TideDrop to the Start menu, Explorer's *Send to* menu and starting at sign-in, and puts
   an uninstaller in *Settings → Apps*. Running a newer one updates it in place.
-- `TideDrop-windows-x64.zip`, the same files without an installer. Unzip the folder somewhere
+- `TideDrop-windows-x64-<version>.zip`, the same files without an installer. Unzip the folder somewhere
   it can stay and run `tidedropd.exe`. Each time it starts it adds itself to the Start menu,
   *Send to* and starting at sign-in.
 
@@ -196,18 +196,30 @@ hand (*Actions → Build → Run workflow*). Pushes to `main` and `prod` don't s
 deploys the relay, through Jenkins).
 
 - **Windows:** builds and tests in MSYS2 and keeps the installer `TideDrop-Setup-<version>.exe`
-  and `TideDrop-windows-x64.zip`.
+  and `TideDrop-windows-x64-<version>.zip`.
 - **Linux:** builds and tests on Arch, both the KDE build and the one without KDE (the Windows
-  code, checked quickly), and keeps the KDE build as `tidedrop-linux-x86_64-arch.tar.gz`: the
+  code, checked quickly), and keeps the KDE build as `tidedrop-<version>-linux-x86_64-arch.tar.gz`: the
   installed files under `usr/` and `etc/`, for Arch-based systems with the packages from
   *Desktop* above. The LiquidDE installer is still the usual way to install on Linux.
 
-Each run's builds are under *Actions →* the run *→ Artifacts*. To publish a release with both
-attached (the installer, the Windows zip and the Linux archive), push a version tag:
+Each run's builds are under *Actions →* the run *→ Artifacts*.
+
+**Making a release:** push a tag named `v` and the version, like `v0.2.0`, on a commit that's
+already on GitHub:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
+
+The builds then take their version from the tag: tidedropd's `--version` and About, the Windows
+file properties and installer, and the file names. Nothing in the code needs changing first. A
+release with the installer, the Windows zip and the Linux archive appears under *Releases* once
+both builds pass. A tag that isn't `v` and three numbers fails the build, and nothing is
+published.
+
+Builds without a tag (branches, pull requests, building it yourself) use the default version in
+`CMakeLists.txt` (`TIDEDROP_VERSION`), or `-DTIDEDROP_VERSION=1.2.3` when configuring. In
+`package.sh` that's the environment variable `TIDEDROP_VERSION`.
 
 ## iPhone
 

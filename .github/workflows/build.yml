@@ -23,6 +23,19 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        # vX.Y.Z tags build version X.Y.Z; anything else builds the default in CMakeLists.txt.
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            v=${GITHUB_REF_NAME#v}
+            [[ $GITHUB_REF_NAME == v* && $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || { echo "::error::Release tags look like v1.2.3, not $GITHUB_REF_NAME"; exit 1; }
+          else
+            v=$(sed -nE 's/^set\(TIDEDROP_VERSION "([^"]+)".*/\1/p' CMakeLists.txt)
+          fi
+          echo "Version $v"
+          echo "TIDEDROP_VERSION=$v" >> "$GITHUB_ENV"
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -36,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TideDrop-windows-x64
-          path: build-windows/TideDrop-windows-x64.zip
+          path: build-windows/TideDrop-windows-x64-*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: TideDrop-Setup
@@ -62,24 +75,37 @@ jobs:
             pacman -S --noconfirm --needed qt6-svg qrencode
           fi
       - uses: actions/checkout@v4
+      - name: Version
+        # vX.Y.Z tags build version X.Y.Z; anything else builds the default in CMakeLists.txt.
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            v=${GITHUB_REF_NAME#v}
+            [[ $GITHUB_REF_NAME == v* && $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || { echo "::error::Release tags look like v1.2.3, not $GITHUB_REF_NAME"; exit 1; }
+          else
+            v=$(sed -nE 's/^set\(TIDEDROP_VERSION "([^"]+)".*/\1/p' CMakeLists.txt)
+          fi
+          echo "Version $v"
+          echo "TIDEDROP_VERSION=$v" >> "$GITHUB_ENV"
       - name: Build and test
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
-                -DBUILD_TESTING=ON -DTIDEDROP_KDE=${{ matrix.kde }}
+                -DBUILD_TESTING=ON -DTIDEDROP_KDE=${{ matrix.kde }} -DTIDEDROP_VERSION="$TIDEDROP_VERSION"
           cmake --build build
           ctest --test-dir build --output-on-failure
       - name: Pack
         if: matrix.kde == 'ON'
         run: |
           DESTDIR="$PWD/stage" cmake --install build --strip
-          tar -C stage -czf tidedrop-linux-x86_64-arch.tar.gz usr etc
+          tar -C stage -czf "tidedrop-$TIDEDROP_VERSION-linux-x86_64-arch.tar.gz" usr etc
       - uses: actions/upload-artifact@v4
         if: matrix.kde == 'ON'
         with:
           name: tidedrop-linux-x86_64-arch
-          path: tidedrop-linux-x86_64-arch.tar.gz
+          path: tidedrop-*-linux-x86_64-arch.tar.gz
 
   release:
     name: Release
@@ -98,4 +124,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "TideDrop $GITHUB_REF_NAME" \
-             --generate-notes dist/TideDrop-Setup-*.exe dist/TideDrop-windows-x64.zip dist/tidedrop-linux-x86_64-arch.tar.gz
+             --generate-notes dist/TideDrop-Setup-*.exe dist/TideDrop-windows-x64-*.zip dist/tidedrop-*-linux-x86_64-arch.tar.gz
