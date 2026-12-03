@@ -184,14 +184,15 @@ with *Send Files…*, recent items, your devices, *Add Device…* and *Settings�
 
 ## Automatic builds
 
-`.github/workflows/build.yml` runs on GitHub Actions for every push and pull request that changes
-the desktop side:
+`.github/workflows/build.yml` runs on GitHub Actions for pull requests and pushes to branches
+other than `main` that change the desktop side, for version tags, and when started by hand
+(*Actions → Build → Run workflow*). Pushes to `main` don't start it.
 
 - **Windows:** builds and tests in MSYS2 and keeps `TideDrop-windows-x64.zip`.
 - **Linux:** builds and tests on Arch, both the KDE build and the one without KDE (the Windows
   code, checked quickly), and keeps the KDE build as `tidedrop-linux-x86_64-arch.tar.gz`: the
-  installed files under `usr/` and `etc/`, for Arch-based systems with the packages from *Desktop* above. The
-  LiquidDE installer is still the usual way to install on Linux.
+  installed files under `usr/` and `etc/`, for Arch-based systems with the packages from
+  *Desktop* above. The LiquidDE installer is still the usual way to install on Linux.
 
 Each run's builds are under *Actions →* the run *→ Artifacts*. To publish a release with both
 attached, push a version tag:
@@ -202,9 +203,19 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## iPhone
 
-1. On a PC, *Add Device…*, and scan the QR code with the Camera app. The web app opens and
-   joins.
-2. Share → *Add to Home Screen*. The Home Screen app keeps the key in its own storage.
+1. Open your server's address (`https://tidedrop.marakusa.me`) in Safari, then Share → *Add to
+   Home Screen*.
+2. Open TideDrop from the Home Screen. On a PC, *Add Device…*; on the iPhone, *Scan QR Code*
+   and point the camera at the code. Allow the camera when asked. The app joins and keeps the
+   key in its own storage.
+
+Scan inside the app, not with the Camera app: the Camera app opens the link in Safari, and
+Safari's storage is separate from the Home Screen app's, so only Safari would be set up. If the
+camera can't be used, *Paste the link instead* takes the link from *Copy Link* under *Add
+Device…*. The scanner only accepts pairing links for the server the app came from, and never
+opens what it scans. Where the browser has no built-in QR reader (iOS Safari), it uses
+[jsQR](https://github.com/cozmo/jsQR) (Apache-2.0), which the relay serves from its own
+`node_modules` like libsodium.js, never from a CDN.
 
 In the app: *Paste & Send* sends what's on the phone's clipboard; *Send Photos or Files* up to
 200 MB; *Type something* for a quick note. Received text has a *Copy* button (iOS only lets a
@@ -219,8 +230,8 @@ page write the clipboard when you tap something), images and files have *Save*.
 4. Add *Open URLs* with that Text.
 
 A Shortcut opens links in Safari, and Safari's storage is separate from the Home Screen app's.
-So pair Safari too: open the pairing link from a PC once in Safari as well (it shows up as one
-more device). The text is in the part after `#`, so it doesn't reach the server unencrypted.
+So pair Safari too: scan the *Add Device…* code once with the Camera app, which opens it in
+Safari (it shows up as one more device). The text is in the part after `#`, so it doesn't reach the server unencrypted.
 
 ## Removing a device
 

@@ -13,9 +13,12 @@ const num = (name, fallback) => (env[name] ? Number(env[name]) : fallback);
 // libsodium.js for the web app, straight from node_modules: each package's main file is
 // dist/modules/<name>.js, and the browser modules sit next to it in dist/modules-esm/.
 const esm = (name) => path.join(path.dirname(require.resolve(name)), `../modules-esm/${name}.mjs`);
+// jsQR (Apache-2.0, pinned) decodes QR codes for the web app's in-app scanner on browsers
+// without BarcodeDetector, such as iOS Safari. Its licence is node_modules/jsqr/LICENSE.
 const vendor = {
     '/vendor/libsodium-wrappers.mjs': esm('libsodium-wrappers'),
     '/vendor/libsodium.mjs': esm('libsodium'),
+    '/vendor/jsQR.js': require.resolve('jsqr'),
 };
 
 if (!env.REGISTRATION_TOKEN) {

@@ -4,6 +4,7 @@
 // see PROTOCOL.md.
 import sodiumModule from '/vendor/libsodium-wrappers.mjs';
 import * as td from '/crypto.js';
+import { Scanner, cameraErrorMessage } from '/scan.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_SEND = 200 * 1024 * 1024; // a phone holds the whole file in memory while encrypting
@@ -51,6 +52,7 @@ const itemDelete = (id) => store('items', 'readwrite', (s) => s.delete(id));
 // ---------------------------------------------------------------- UI helpers
 
 function show(section) {
+    if (section !== 'unpaired') stopScan();
     for (const id of ['loading', 'unpaired', 'pair', 'app']) $(id).hidden = id !== section;
 }
 function setStatus(online, text) {
@@ -425,6 +427,85 @@ $('leave').addEventListener('click', async () => {
     await removedHere();
     showError(null);
 });
+
+// ---------------------------------------------------------------- joining by scanning or pasting
+
+const scanner = new Scanner($('scan-video'));
+
+function scanMessage(text, problem = false) {
+    $('scan-message').textContent = text ?? '';
+    $('scan-message').hidden = !text;
+    $('scan-message').classList.toggle('problem', problem);
+}
+
+function stopScan() {
+    scanner.stop();
+    $('scanner').hidden = true;
+    $('scan-cancel').hidden = true;
+    $('scan').hidden = false;
+}
+
+// A scanned or pasted pairing link joins like an opened one, but only for this server, and
+// nothing scanned is ever opened. Returns an error message, or null once it has gone on to pairing.
+function joinWithLink(text) {
+    const pairing = td.parsePairingLink(sodium, text);
+    if (!pairing || !/^https?:/.test(pairing.origin)) {
+        return "That isn't a TideDrop pairing code. Use the one Add Device shows on your computer.";
+    }
+    if (pairing.origin !== location.origin) {
+        return `That code is for another TideDrop server (${new URL(pairing.origin).host}). `
+            + 'Open TideDrop from that server to add this iPhone there.';
+    }
+    stopScan();
+    scanMessage(null);
+    $('link').value = '';
+    showError(null);
+    pairFromLink(pairing.K);
+    return null;
+}
+
+$('scan').addEventListener('click', async () => {
+    if (!sodium) return;
+    showError(null);
+    scanMessage('Starting the camera…');
+    $('scan').hidden = true;
+    $('scan-cancel').hidden = false;
+    $('scanner').hidden = false;
+    try {
+        let last = null;
+        await scanner.start((text) => {
+            if (text === last) return; // the same wrong code, frame after frame
+            last = text;
+            const problem = joinWithLink(text);
+            if (problem) scanMessage(problem, true);
+        });
+        if (scanner.running) scanMessage('Point the camera at the QR code on your computer.');
+    } catch (e) {
+        stopScan();
+        scanMessage(`${cameraErrorMessage(e)} You can paste the link instead.`, true);
+        $('paste-link').open = true;
+    }
+});
+
+$('scan-cancel').addEventListener('click', () => {
+    stopScan();
+    scanMessage(null);
+});
+
+$('link-join').addEventListener('click', () => {
+    if (!sodium) return;
+    stopScan();
+    scanMessage(joinWithLink($('link').value), true);
+});
+
+// Never leave the camera on in the background.
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && scanner.running) {
+        stopScan();
+        scanMessage(null);
+    }
+});
+window.addEventListener('pagehide', () => stopScan());
 
 // ---------------------------------------------------------------- start
 

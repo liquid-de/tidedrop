@@ -94,3 +94,22 @@ progress { width: 100%; height: 6px; margin-top: 4px; accent-color: var(--accent
 .list li:last-child { border-bottom: none; }
 .list .sub { color: var(--secondary); font-size: 14px; }
 .error { color: var(--danger); text-align: center; font-size: 15px; }
+.scanner {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: #000;
+    margin-bottom: 10px;
+}
+.scanner video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame {
+    position: absolute;
+    inset: 14%;
+    border: 3px solid rgba(255, 255, 255, 0.9);
+    border-radius: 18px;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35);
+}
+.scan-message { font-size: 15px; text-align: center; color: var(--secondary); }
+.scan-message.problem { color: var(--danger); }
+#paste-link { margin-top: 4px; }

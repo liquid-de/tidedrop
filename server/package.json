@@ -15,6 +15,7 @@
     "vectors": "node scripts/make-vectors.js"
   },
   "dependencies": {
+    "jsqr": "1.4.0",
     "libsodium-wrappers": "^0.7.16",
     "ws": "^8.23.1"
   }

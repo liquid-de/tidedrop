@@ -29,7 +29,22 @@
   <section id="unpaired" class="card" hidden>
     <h2>Not set up</h2>
     <p>On your computer, open TideDrop in the top bar (or Liquid Settings → TideDrop) and choose
-       <b>Add Device</b>. Scan the code with the Camera, and this page opens already linked.</p>
+       <b>Add Device</b>. Then tap <b>Scan QR Code</b> and point this camera at the code.</p>
+    <div id="scanner" class="scanner" hidden>
+      <video id="scan-video" playsinline muted autoplay></video>
+      <div class="scan-frame" aria-hidden="true"></div>
+    </div>
+    <p id="scan-message" class="scan-message" aria-live="polite" hidden></p>
+    <button id="scan" class="primary">Scan QR Code</button>
+    <button id="scan-cancel" hidden>Cancel</button>
+    <details id="paste-link">
+      <summary>Paste the link instead</summary>
+      <p class="note">Use <b>Copy Link</b> under Add Device on your computer, and get it to this
+         phone in a way only you can see.</p>
+      <input id="link" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
+             autocorrect="off" spellcheck="false" placeholder="https://…/#pair=…" aria-label="Pairing link">
+      <button id="link-join">Continue</button>
+    </details>
     <p class="note">Everything is encrypted on your devices. The server only passes it along and
        deletes it once your devices have it.</p>
   </section>
@@ -39,7 +54,7 @@
     <label for="name">Name for this device</label>
     <input id="name" autocomplete="off" maxlength="60">
     <button id="pair-button" class="primary">Add</button>
-    <p class="note">Only continue if you opened this link from one of your own devices.</p>
+    <p class="note">Only continue if the code or link came from one of your own devices.</p>
   </section>
 
   <section id="app" hidden>
