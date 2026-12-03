@@ -150,7 +150,7 @@ pacman -S --needed git zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,qt6-ba
 Then get the code and build it (your Windows folders are under `/c/Users/…` in that shell):
 
 ```bash
-git clone https://github.com/Marakusa/tidedrop.git && cd tidedrop
+git clone https://github.com/liquid-de/tidedrop.git && cd tidedrop
 ```
 
 ```bash
