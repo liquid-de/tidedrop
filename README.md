@@ -52,10 +52,13 @@ made for (Docker, nginx with certbot, Jenkins); adjust the domain to yours.
 2. **Secrets:** create `/opt/tidedrop/app.env` from `deploy/app.env.example`:
 
    ```bash
-   sudo install -d -m 700 /opt/tidedrop
+   sudo install -d -m 750 -o root -g jenkins /opt/tidedrop
    echo "REGISTRATION_TOKEN=$(openssl rand -base64 32)" | sudo tee /opt/tidedrop/app.env >/dev/null
-   sudo chmod 600 /opt/tidedrop/app.env
+   sudo chown root:jenkins /opt/tidedrop/app.env && sudo chmod 640 /opt/tidedrop/app.env
    ```
+
+   Docker Compose reads this file as the user that runs it, so the `jenkins` group needs to be
+   able to read it (use your own user's group instead if you deploy by hand).
 
    The registration token is needed once, to create your group from the first device, so
    strangers can't use your server. Keep a copy somewhere safe (a password manager).
