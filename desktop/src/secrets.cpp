@@ -42,7 +42,7 @@ void later(QObject *context, std::function<void()> f)
 // Windows Credentials. Only this Windows user can read them.
 std::wstring target(const QString &key)
 {
-    return (Service + u'/' + key).toStdWString();
+    return QString(Service + u'/' + key).toStdWString();
 }
 
 QString lastError()
