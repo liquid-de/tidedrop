@@ -28,6 +28,29 @@ The link is `<server origin>/#pair=<b64 K>`. The key is in the fragment, which b
 send. The server origin is the link's origin (scheme, host, port). Opening the link on an
 iPhone opens the web app, which reads the fragment and removes it from the address bar.
 
+## Joining from a computer
+
+The other way round, for a computer that isn't set up when a phone (or any device) already is:
+
+1. The computer makes a one-time `crypto_box` keypair `(E, e)` and shows
+   `<server origin>/#join=<b64 E>` as a QR code. It asks the server for an answer,
+   `GET /api/join/<b64 E>`, every 2 seconds (404 until there is one), for at most 10 minutes.
+2. The device that's set up scans it (in the web app: *Add a Computer*), only accepts it for its
+   own server, asks the user to confirm, and makes a random 6-digit `pin`
+   (`randombytes_uniform(1000000)`, zero-padded). It sends
+   `POST /api/join/<b64 E>` with its own credentials and body
+   `{"sealed": "<b64 crypto_box_seal(answer, E)>"}`, where `answer` is the UTF-8 JSON
+   `{"key": "<b64 K>", "pin": "<pin>"}`, and shows the PIN.
+3. The computer opens the answer with `crypto_box_seal_open` and asks the user to type the PIN
+   the device shows. It uses `K` (joins like a pairing link) only if the PIN matches; after 3
+   wrong PINs it throws the answer away.
+
+The server keeps one answer per `E`, in memory, for 10 minutes; a second answer is refused
+(409), so someone who also saw the code can't replace the real one, and the PIN stops anyone
+who answers first with a key of their own: they can't know the PIN the user's own device shows.
+Answering needs a group's credentials; reading needs none, since only the holder of `e` can
+open it.
+
 ## Authentication
 
 HTTP requests carry
@@ -48,6 +71,8 @@ message instead (below).
 | `POST /api/devices` | Body `{deviceId, publicKey, name}` (`name` = sealed name, below). Registers or updates the calling device. A removed device id is refused (403). |
 | `GET /api/devices` | `[{deviceId, publicKey, name, lastSeen, online}]` |
 | `DELETE /api/devices/<own id>` | Leave the group. Only your own id; removing others is a rotation. |
+| `GET /api/join/<b64 E>` | No credentials. `{sealed}`: the answer to a computer's join code, above. 404 until there is one. |
+| `POST /api/join/<b64 E>` | Body `{sealed}`. Answers a computer's join code. 201; 409 if it was already answered. |
 | `POST /api/rotate` | Remove devices and switch to a new group key, below. |
 | `GET /api/rotation` | After a rotation, with the **old** group's credentials: `{groupId, sealedKey}` for the calling device. 404 when there is none for it (it was removed), 409 when the group wasn't rotated. |
 | `POST /api/items` | Body: an item (below) without `ready`. 201. |

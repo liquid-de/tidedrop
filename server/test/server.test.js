@@ -414,3 +414,53 @@ describe('leaving and removing devices', () => {
         assert.equal(r.status, 409);
     });
 });
+
+describe('joining from a computer', () => {
+    test('a phone answers the computer\'s code; only the computer can open it', async () => {
+        const [phone] = await newGroup('iPhone');
+        const pc = td.newDeviceKeys(sodium);
+        const link = td.joinLink(base, pc.publicKey);
+        const parsed = td.parseJoinLink(sodium, link);
+        assert.deepEqual(parsed, { origin: base, publicKey: pc.publicKey });
+        assert.equal(td.parseJoinLink(sodium, `${base}/#join=short`), null);
+
+        const waiting = await fetch(`${base}/api/join/${pc.publicKey}`);
+        assert.equal(waiting.status, 404);
+
+        const pin = td.newPin(sodium);
+        assert.match(pin, /^\d{6}$/);
+        const sealed = td.sealJoinAnswer(sodium, phone.K, pin, pc.publicKey);
+        assert.equal((await phone.req('POST', `/api/join/${pc.publicKey}`, { sealed })).status, 201);
+        // One answer per code: someone else who saw it can't replace it.
+        assert.equal((await phone.req('POST', `/api/join/${pc.publicKey}`, { sealed })).status, 409);
+
+        const got = await (await fetch(`${base}/api/join/${pc.publicKey}`)).json();
+        const answer = td.openJoinAnswer(sodium, got.sealed, pc.publicKey, pc.privateKey);
+        assert.equal(answer.pin, pin);
+        assert.deepEqual([...answer.K], [...phone.K]);
+        const other = td.newDeviceKeys(sodium);
+        assert.equal(td.openJoinAnswer(sodium, got.sealed, other.publicKey, other.privateKey), null);
+
+        // The computer joins with the key like any device.
+        const joined = new Device(answer.K, 'PC');
+        await joined.register();
+    });
+
+    test('only a device in a group can answer, and answers expire', async () => {
+        const pc = td.newDeviceKeys(sodium);
+        const stranger = new Device(td.newGroupKey(sodium), 'S');
+        const sealed = td.sealJoinAnswer(sodium, stranger.K, '000000', pc.publicKey);
+        assert.equal((await stranger.req('POST', `/api/join/${pc.publicKey}`, { sealed })).status, 401);
+
+        const [phone] = await newGroup('iPhone');
+        assert.equal((await phone.req('POST', '/api/join/nope', { sealed })).status, 400);
+        assert.equal((await phone.req('POST', `/api/join/${pc.publicKey}`, { sealed })).status, 201);
+        const realNow = Date.now;
+        Date.now = () => realNow() + 11 * 60e3;
+        try {
+            assert.equal((await fetch(`${base}/api/join/${pc.publicKey}`)).status, 404);
+        } finally {
+            Date.now = realNow;
+        }
+    });
+});

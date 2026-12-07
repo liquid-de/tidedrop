@@ -59,6 +59,9 @@ public:
     // POST /api/groups, which needs no device credentials.
     static void createGroup(QNetworkAccessManager *nam, const QUrl &server, const QString &registrationToken, const Crypto::Group &group,
                             QObject *context, Callback cb);
+    // GET /api/join/<publicKey>, which needs no credentials: a phone's answer to this computer's
+    // pairing code, 404 until there is one.
+    static QNetworkReply *getJoinAnswer(QNetworkAccessManager *nam, const QUrl &server, const QString &publicKey, QObject *context, Callback cb);
 
 Q_SIGNALS:
     void onlineChanged();

@@ -25,6 +25,7 @@
 
 class QDBusServiceWatcher;
 class QNetworkAccessManager;
+class QNetworkReply;
 class Transfer;
 class Tray;
 
@@ -98,6 +99,24 @@ public:
     using Done = std::function<void(const QString &error)>;
     void create(const QString &server, const QString &registrationToken, Done done);
     void join(const QString &link, Done done);
+
+    // Pairing with a phone that's already set up (PROTOCOL.md, "Joining from a computer"): this
+    // computer shows a code, the phone answers with the group key and shows a PIN, and the key
+    // is only used once that PIN is typed here.
+    enum class PhoneJoin { Idle, Waiting, NeedPin, Failed };
+    // Returns the link to show as a QR code, or sets *error.
+    QString startPhoneJoin(const QString &server, QString *error);
+    void confirmPhoneJoin(const QString &pin, Done done);
+    void cancelPhoneJoin();
+    PhoneJoin phoneJoinState() const
+    {
+        return m_phoneJoin.state;
+    }
+    QString phoneJoinError() const
+    {
+        return m_phoneJoin.error;
+    }
+    QString lastServer() const;
     void removeDevice(const QString &id, Done done);
     void leave(Done done);
     void sendFiles(const QStringList &paths);
@@ -127,12 +146,19 @@ public Q_SLOTS:
     // These return an error message, empty on success.
     Q_SCRIPTABLE QString Create(const QString &server, const QString &registrationToken);
     Q_SCRIPTABLE QString Join(const QString &link);
+    // Pairing with a phone. StartPhoneJoin returns {link} or {error}; PhoneJoinStatus returns
+    // {state: idle|waiting|needpin|failed, link, error}, and Changed("phonejoin") says when it
+    // changes. ConfirmPhoneJoin returns an error message, empty once set up.
+    Q_SCRIPTABLE QString StartPhoneJoin(const QString &server);
+    Q_SCRIPTABLE QString PhoneJoinStatus();
+    Q_SCRIPTABLE QString ConfirmPhoneJoin(const QString &pin);
+    Q_SCRIPTABLE void CancelPhoneJoin();
     Q_SCRIPTABLE QString RemoveDevice(const QString &id);
     Q_SCRIPTABLE QString Leave();
 #endif
 
 Q_SIGNALS:
-    // what: status, devices, recent, transfers
+    // what: status, devices, recent, transfers, phonejoin
     Q_SCRIPTABLE void Changed(const QString &what);
 
 private:
@@ -142,6 +168,9 @@ private:
     void saveSecrets(const QByteArray &K, Done done);
     void wipe();
     void registerDevice(Done done);
+    void joinWithKey(const QUrl &server, const QByteArray &K, Done done);
+    void pollPhoneJoin();
+    void setPhoneJoin(PhoneJoin state, const QString &error = {});
     void refreshDevices();
     void fetchWaiting();
     void onItem(const QJsonObject &item);
@@ -187,4 +216,18 @@ private:
     QString m_pendingText;              // copied while offline; sent when back
     QTimer m_clipDebounce;
     QTimer m_transferThrottle;
+
+    struct {
+        PhoneJoin state = PhoneJoin::Idle;
+        QString error;
+        QUrl server;
+        QString link;
+        Crypto::KeyPair keys;        // one-time, for this code only
+        QByteArray K;                // the phone's answer, until the PIN is typed
+        QString pin;
+        int wrongPins = 0;
+        QDateTime expires;
+        QNetworkReply *reply = nullptr;
+        QTimer poll;
+    } m_phoneJoin;
 };

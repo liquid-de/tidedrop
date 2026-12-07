@@ -29,7 +29,9 @@ The parts:
 
 Your devices share one random 256-bit **group key**. It never reaches the server: a new device
 gets it from a pairing link (`https://your.server/#pair=…`, shown as a QR code), and the part
-after `#` isn't sent to servers by browsers. Everything is libsodium:
+after `#` isn't sent to servers by browsers. A computer can also join from your phone: its setup's
+*Pair with Phone* shows a QR code, the phone's *Add a Computer* scans it and sends the key sealed
+to that computer alone, and the computer asks for the PIN the phone shows before it uses it. Everything is libsodium:
 
 - Item details (the text itself, file names, types, sizes) are encrypted with XChaCha20-Poly1305;
   images and files with `crypto_secretstream` under a key of their own, in 4 MiB chunks.

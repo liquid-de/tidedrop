@@ -18,6 +18,7 @@
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QUrl>
@@ -121,6 +122,10 @@ Daemon::Daemon(QObject *parent)
         m_tray->update();
     });
 #endif
+
+    m_phoneJoin.poll.setSingleShot(true);
+    m_phoneJoin.poll.setInterval(2000);
+    connect(&m_phoneJoin.poll, &QTimer::timeout, this, &Daemon::pollPhoneJoin);
 
     m_tray = new Tray(this);
 }
@@ -262,6 +267,8 @@ void Daemon::wipe()
     for (const auto &key : {WalletGroupKey, WalletDeviceKey})
         Secrets::remove(this, key);
     ConfigGroup g = m_config->group(u"General"_s);
+    if (!m_server.isEmpty())
+        g.writeEntry("LastServer", m_server.toString());
     for (const char *key : {"DeviceId", "Server", "PublicKey"})
         g.deleteEntry(key);
     m_config->sync();
@@ -349,11 +356,18 @@ void Daemon::join(const QString &link, Done done)
     const auto parsed = Crypto::parsePairingLink(link);
     if (!parsed)
         return done(i18n("That isn't a TideDrop link. Use Add Device on one of your other devices to get one."));
-    m_server = QUrl(parsed->origin);
+    joinWithKey(QUrl(parsed->origin), parsed->K, done);
+}
+
+void Daemon::joinWithKey(const QUrl &server, const QByteArray &K, Done done)
+{
+    if (configured())
+        return done(i18n("This device is already set up. Leave first."));
+    m_server = server;
     m_deviceId = Crypto::randomId();
     m_keys = Crypto::newKeyPair();
-    applyKey(parsed->K);
-    registerDevice([this, K = parsed->K, done](const QString &error) {
+    applyKey(K);
+    registerDevice([this, K, done](const QString &error) {
         if (!error.isEmpty()) {
             m_K.clear();
             m_relay->clearCredentials();
@@ -377,6 +391,129 @@ void Daemon::join(const QString &link, Done done)
             done({});
         });
     });
+}
+
+// ---------------------------------------------------------------- pairing with a phone
+
+namespace
+{
+constexpr int PhoneJoinMinutes = 10;
+constexpr int PhoneJoinTries = 3;
+}
+
+QString Daemon::lastServer() const
+{
+    const ConfigGroup g = m_config->group(u"General"_s);
+    const QString server = g.readEntry("Server");
+    return server.isEmpty() ? g.readEntry("LastServer") : server;
+}
+
+void Daemon::setPhoneJoin(PhoneJoin state, const QString &error)
+{
+    m_phoneJoin.state = state;
+    m_phoneJoin.error = error;
+    if (state != PhoneJoin::Waiting) {
+        m_phoneJoin.poll.stop();
+        if (auto *r = std::exchange(m_phoneJoin.reply, nullptr))
+            r->abort();
+    }
+    if (state == PhoneJoin::Idle || state == PhoneJoin::Failed) {
+        // Nothing of an unfinished pairing stays behind.
+        m_phoneJoin.K.fill('\0');
+        m_phoneJoin.K.clear();
+        m_phoneJoin.pin.clear();
+        m_phoneJoin.keys = {};
+        m_phoneJoin.link.clear();
+    }
+    Q_EMIT Changed(u"phonejoin"_s);
+}
+
+QString Daemon::startPhoneJoin(const QString &serverText, QString *error)
+{
+    if (configured()) {
+        *error = i18n("This device is already set up. Leave first.");
+        return {};
+    }
+    const auto server = parseServer(serverText);
+    if (!server) {
+        *error = i18n("That isn't a server address.");
+        return {};
+    }
+    cancelPhoneJoin();
+    ConfigGroup g = m_config->group(u"General"_s);
+    g.writeEntry("LastServer", server->toString());
+    m_config->sync();
+    m_phoneJoin.server = *server;
+    m_phoneJoin.keys = Crypto::newKeyPair();
+    m_phoneJoin.wrongPins = 0;
+    m_phoneJoin.expires = QDateTime::currentDateTimeUtc().addSecs(PhoneJoinMinutes * 60);
+    m_phoneJoin.link = Crypto::joinLink(server->toString(), m_phoneJoin.keys.publicKey);
+    setPhoneJoin(PhoneJoin::Waiting);
+    pollPhoneJoin();
+    return m_phoneJoin.link;
+}
+
+void Daemon::pollPhoneJoin()
+{
+    if (m_phoneJoin.state != PhoneJoin::Waiting || m_phoneJoin.reply)
+        return;
+    if (QDateTime::currentDateTimeUtc() > m_phoneJoin.expires)
+        return setPhoneJoin(PhoneJoin::Failed, i18n("No phone answered in time. Show a new code to try again."));
+    const QString publicKey = m_phoneJoin.keys.publicKey;
+    m_phoneJoin.reply = Relay::getJoinAnswer(m_nam, m_phoneJoin.server, publicKey, this, [this, publicKey](const Relay::Reply &r) {
+        if (m_phoneJoin.keys.publicKey != publicKey)
+            return; // cancelled, or a new code since
+        m_phoneJoin.reply = nullptr;
+        if (m_phoneJoin.state != PhoneJoin::Waiting)
+            return;
+        if (r.status == 404 || r.status == 0 || r.status >= 500) {
+            // Not answered yet, or the server can't be reached for a moment: keep asking.
+            m_phoneJoin.poll.start();
+            return;
+        }
+        if (!r.ok())
+            return setPhoneJoin(PhoneJoin::Failed, r.error);
+        const auto answer = Crypto::openJoinAnswer(r.json.toObject().value(u"sealed"_s).toString(), m_phoneJoin.keys);
+        if (!answer)
+            return setPhoneJoin(PhoneJoin::Failed, i18n("The answer to this code couldn't be read. Show a new code to try again."));
+        m_phoneJoin.K = answer->K;
+        m_phoneJoin.pin = answer->pin;
+        setPhoneJoin(PhoneJoin::NeedPin);
+    });
+}
+
+void Daemon::confirmPhoneJoin(const QString &pinText, Done done)
+{
+    if (m_phoneJoin.state != PhoneJoin::NeedPin)
+        return done(i18n("No phone has answered this code yet."));
+    QString pin;
+    for (const QChar c : pinText)
+        if (c.isDigit())
+            pin.append(QChar(u'0' + c.digitValue()));
+    const QByteArray a = pin.toLatin1(), b = m_phoneJoin.pin.toLatin1();
+    bool same = a.size() == b.size();
+    for (qsizetype i = 0; same && i < a.size(); ++i)
+        same = a[i] == b[i];
+    if (!same) {
+        if (++m_phoneJoin.wrongPins >= PhoneJoinTries) {
+            setPhoneJoin(PhoneJoin::Failed,
+                         i18n("Wrong PIN %1 times, so nothing was set up. If your phone didn't show a PIN, someone else may have answered "
+                              "the code: show a new one.",
+                              PhoneJoinTries));
+            return done(m_phoneJoin.error);
+        }
+        return done(i18n("That isn't the PIN your phone shows. Try again."));
+    }
+    const QUrl server = m_phoneJoin.server;
+    const QByteArray K = m_phoneJoin.K;
+    setPhoneJoin(PhoneJoin::Idle);
+    joinWithKey(server, K, done);
+}
+
+void Daemon::cancelPhoneJoin()
+{
+    if (m_phoneJoin.state != PhoneJoin::Idle)
+        setPhoneJoin(PhoneJoin::Idle);
 }
 
 void Daemon::leave(Done done)
@@ -1001,6 +1138,35 @@ QString Daemon::Join(const QString &link)
         join(link, done);
     });
     return {};
+}
+
+QString Daemon::StartPhoneJoin(const QString &server)
+{
+    QString error;
+    const QString link = startPhoneJoin(server, &error);
+    return json(error.isEmpty() ? QJsonObject{{u"link"_s, link}} : QJsonObject{{u"error"_s, error}});
+}
+
+QString Daemon::PhoneJoinStatus()
+{
+    static const char *states[] = {"idle", "waiting", "needpin", "failed"};
+    return json(QJsonObject{{u"state"_s, QString::fromLatin1(states[int(m_phoneJoin.state)])},
+                            {u"link"_s, m_phoneJoin.link},
+                            {u"error"_s, m_phoneJoin.error},
+                            {u"server"_s, lastServer()}});
+}
+
+QString Daemon::ConfirmPhoneJoin(const QString &pin)
+{
+    delayedReply([=, this](Done done) {
+        confirmPhoneJoin(pin, done);
+    });
+    return {};
+}
+
+void Daemon::CancelPhoneJoin()
+{
+    cancelPhoneJoin();
 }
 
 QString Daemon::RemoveDevice(const QString &id)
