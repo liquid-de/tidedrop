@@ -80,8 +80,7 @@
     <button id="addpc">Add a Computer</button>
     <div id="addpc-card" class="card" hidden>
       <div id="addpc-scan">
-        <p>On the computer, open TideDrop's setup and choose <b>Pair with Phone</b>. Point this
-           camera at the QR code it shows.</p>
+        <p>Open TideDrop on the computer: its setup shows a QR code. Point this camera at it.</p>
         <div id="addpc-scanner" class="scanner">
           <video id="addpc-video" playsinline muted autoplay></video>
           <div class="scan-frame" aria-hidden="true"></div>
@@ -95,10 +94,10 @@
         <button id="addpc-yes" class="primary">Add Computer</button>
       </div>
       <div id="addpc-pin" hidden>
-        <p>Type this PIN on the computer to finish:</p>
+        <p>The computer now shows a PIN too. If it's this one, click <b>Pair</b> there:</p>
         <p id="addpc-pin-value" class="pin" aria-live="polite"></p>
-        <p class="note">Never tell it to anyone. If the computer asks for a PIN you didn't see
-           here, cancel there.</p>
+        <p class="note">If the computer shows a different PIN, someone else answered its code:
+           click <b>It's Different</b> there.</p>
       </div>
       <p id="addpc-message" class="scan-message" aria-live="polite" hidden></p>
       <button id="addpc-cancel">Cancel</button>

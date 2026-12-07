@@ -550,12 +550,12 @@ function addComputerWithLink(text) {
     const join = td.parseJoinLink(sodium, text);
     if (!join) {
         return td.parsePairingLink(sodium, text)
-            ? 'That code adds a phone. On the computer, choose Pair with Phone in TideDrop\'s setup.'
-            : "That isn't a TideDrop code. On the computer, choose Pair with Phone in TideDrop's setup.";
+            ? 'That code adds a phone. Use the code that TideDrop shows on a computer that isn\'t set up yet.'
+            : "That isn't a TideDrop code. Use the one TideDrop's setup shows on the computer.";
     }
     if (join.origin !== location.origin) {
         return `That computer uses another TideDrop server (${new URL(join.origin).host}). `
-            + 'Type this server\'s address on the computer and try again.';
+            + 'On the computer, choose Change… under the code and type this server\'s address.';
     }
     pcScanner.stop();
     addComputerMessage(null);
@@ -569,7 +569,7 @@ function addComputerWithLink(text) {
             if (e.status === 409) {
                 closeAddComputer();
                 throw new Error('That code was already answered, maybe by someone else who saw it. '
-                    + 'Cancel on the computer and start again.');
+                    + 'Don\'t pair on the computer: click It\'s Different there and scan the new code.');
             }
             throw e;
         }

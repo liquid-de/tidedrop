@@ -102,11 +102,13 @@ public:
 
     // Pairing with a phone that's already set up (PROTOCOL.md, "Joining from a computer"): this
     // computer shows a code, the phone answers with the group key and shows a PIN, and the key
-    // is only used once that PIN is typed here.
+    // is only used once the user has seen the same PIN here and accepted it.
     enum class PhoneJoin { Idle, Waiting, NeedPin, Failed };
-    // Returns the link to show as a QR code, or sets *error.
+    // Starts showing a code (replacing an earlier one) and returns its link, or sets *error.
+    // A code that isn't answered in time is replaced by a new one (Changed("phonejoin")).
     QString startPhoneJoin(const QString &server, QString *error);
-    void confirmPhoneJoin(const QString &pin, Done done);
+    // The PIN matches the phone's: join with the key the phone sent.
+    void acceptPhoneJoin(Done done);
     void cancelPhoneJoin();
     PhoneJoin phoneJoinState() const
     {
@@ -116,6 +118,15 @@ public:
     {
         return m_phoneJoin.error;
     }
+    QString phoneJoinLink() const
+    {
+        return m_phoneJoin.link;
+    }
+    QString phoneJoinPin() const
+    {
+        return m_phoneJoin.pin;
+    }
+    // The server this computer used last, or the default one; empty if neither.
     QString lastServer() const;
     void removeDevice(const QString &id, Done done);
     void leave(Done done);
@@ -146,12 +157,13 @@ public Q_SLOTS:
     // These return an error message, empty on success.
     Q_SCRIPTABLE QString Create(const QString &server, const QString &registrationToken);
     Q_SCRIPTABLE QString Join(const QString &link);
-    // Pairing with a phone. StartPhoneJoin returns {link} or {error}; PhoneJoinStatus returns
-    // {state: idle|waiting|needpin|failed, link, error}, and Changed("phonejoin") says when it
-    // changes. ConfirmPhoneJoin returns an error message, empty once set up.
+    // Pairing with a phone. StartPhoneJoin (empty server: the last or default one) returns
+    // {link} or {error}; PhoneJoinStatus returns {state: idle|waiting|needpin|failed, link, pin,
+    // error, server}, and Changed("phonejoin") says when it changes. AcceptPhoneJoin, once the
+    // user has seen the phone show the same PIN, returns an error message, empty once set up.
     Q_SCRIPTABLE QString StartPhoneJoin(const QString &server);
     Q_SCRIPTABLE QString PhoneJoinStatus();
-    Q_SCRIPTABLE QString ConfirmPhoneJoin(const QString &pin);
+    Q_SCRIPTABLE QString AcceptPhoneJoin();
     Q_SCRIPTABLE void CancelPhoneJoin();
     Q_SCRIPTABLE QString RemoveDevice(const QString &id);
     Q_SCRIPTABLE QString Leave();
@@ -170,6 +182,7 @@ private:
     void registerDevice(Done done);
     void joinWithKey(const QUrl &server, const QByteArray &K, Done done);
     void pollPhoneJoin();
+    void newPhoneJoinCode();
     void setPhoneJoin(PhoneJoin state, const QString &error = {});
     void refreshDevices();
     void fetchWaiting();
@@ -225,7 +238,6 @@ private:
         Crypto::KeyPair keys;        // one-time, for this code only
         QByteArray K;                // the phone's answer, until the PIN is typed
         QString pin;
-        int wrongPins = 0;
         QDateTime expires;
         QNetworkReply *reply = nullptr;
         QTimer poll;

@@ -24,7 +24,10 @@
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTabWidget>
+#include <QUrl>
 #include <QVBoxLayout>
+
+#include <memory>
 
 #if TIDEDROP_KDE
 #include <KStatusNotifierItem>
@@ -306,26 +309,18 @@ void Tray::showSetup()
     dlg->show();
 }
 
-// Setup's Pair with Phone page: shows a code for a phone that's already set up to scan, then asks
-// for the PIN the phone shows.
+// Setup's Pair with Phone page: shows a code at once for a phone that's already set up to scan.
+// When the phone answers, it shows the PIN the phone shows too, and pairs once the user has
+// checked they're the same.
 QWidget *Tray::buildPhoneJoinPage(QDialog *dlg)
 {
     auto *page = new QWidget;
     auto *layout = new QVBoxLayout(page);
 
-    auto *help = new QLabel(i18n("On your phone, open TideDrop and tap Add a Computer, then scan the code that appears here. "
-                                 "The phone must use the same server."));
+    auto *help = new QLabel(i18n("On your phone, open TideDrop, tap Add a Computer and scan this code."));
     help->setWordWrap(true);
+    help->setAlignment(Qt::AlignCenter);
     layout->addWidget(help);
-
-    auto *serverRow = new QHBoxLayout;
-    auto *server = new QLineEdit(m_daemon->lastServer());
-    server->setPlaceholderText(u"tidedrop.example.com"_s);
-    auto *show = new QPushButton(i18n("Show Code"));
-    serverRow->addWidget(new QLabel(i18n("Server:")));
-    serverRow->addWidget(server, 1);
-    serverRow->addWidget(show);
-    layout->addLayout(serverRow);
 
     auto *qr = new QLabel;
     qr->setAlignment(Qt::AlignCenter);
@@ -333,29 +328,55 @@ QWidget *Tray::buildPhoneJoinPage(QDialog *dlg)
     qr->hide();
     layout->addWidget(qr, 0, Qt::AlignHCenter);
 
+    // Once the phone has answered.
+    auto *pinPanel = new QWidget;
+    auto *pinLayout = new QVBoxLayout(pinPanel);
+    auto *pinHelp = new QLabel(i18n("Your phone now shows a PIN. Pair only if it's this one:"));
+    pinHelp->setWordWrap(true);
+    pinHelp->setAlignment(Qt::AlignCenter);
+    auto *pin = new QLabel;
+    pin->setAlignment(Qt::AlignCenter);
+    pin->setTextInteractionFlags(Qt::NoTextInteraction);
+    QFont big = pin->font();
+    big.setPointSizeF(big.pointSizeF() * 2.6);
+    big.setBold(true);
+    big.setLetterSpacing(QFont::PercentageSpacing, 115);
+    pin->setFont(big);
+    auto *pinButtons = new QHBoxLayout;
+    auto *pair = new QPushButton(QIcon::fromTheme(u"dialog-ok"_s), i18n("Pair"));
+    auto *different = new QPushButton(i18n("It's Different"));
+    pinButtons->addStretch();
+    pinButtons->addWidget(different);
+    pinButtons->addWidget(pair);
+    pinButtons->addStretch();
+    pinLayout->addWidget(pinHelp);
+    pinLayout->addWidget(pin);
+    pinLayout->addLayout(pinButtons);
+    pinPanel->hide();
+    layout->addWidget(pinPanel);
+
     auto *status = new QLabel;
     status->setWordWrap(true);
     status->setAlignment(Qt::AlignCenter);
     layout->addWidget(status);
-
-    auto *pinRow = new QWidget;
-    auto *pinLayout = new QHBoxLayout(pinRow);
-    pinLayout->setContentsMargins(0, 0, 0, 0);
-    auto *pin = new QLineEdit;
-    pin->setPlaceholderText(u"123 456"_s);
-    pin->setMaxLength(12);
-    pin->setInputMethodHints(Qt::ImhDigitsOnly);
-    QFont big = pin->font();
-    big.setPointSizeF(big.pointSizeF() * 1.6);
-    pin->setFont(big);
-    pin->setAlignment(Qt::AlignCenter);
-    auto *confirm = new QPushButton(i18n("Confirm"));
-    pinLayout->addWidget(new QLabel(i18n("PIN:")));
-    pinLayout->addWidget(pin, 1);
-    pinLayout->addWidget(confirm);
-    pinRow->hide();
-    layout->addWidget(pinRow);
     layout->addStretch();
+
+    // Which server: shown small, changed only when needed.
+    auto *serverLine = new QLabel;
+    serverLine->setAlignment(Qt::AlignCenter);
+    serverLine->setTextFormat(Qt::RichText);
+    auto *serverEdit = new QWidget;
+    auto *serverRow = new QHBoxLayout(serverEdit);
+    serverRow->setContentsMargins(0, 0, 0, 0);
+    auto *server = new QLineEdit(m_daemon->lastServer());
+    server->setPlaceholderText(u"tidedrop.example.com"_s);
+    auto *show = new QPushButton(i18n("Show Code"));
+    serverRow->addWidget(new QLabel(i18n("Server:")));
+    serverRow->addWidget(server, 1);
+    serverRow->addWidget(show);
+    serverEdit->hide();
+    layout->addWidget(serverLine);
+    layout->addWidget(serverEdit);
 
     auto *error = new QLabel;
     error->setWordWrap(true);
@@ -367,58 +388,86 @@ QWidget *Tray::buildPhoneJoinPage(QDialog *dlg)
         error->setVisible(!text.isEmpty());
     };
 
+    auto shownLink = std::make_shared<QString>();
     const auto refresh = [=, this] {
         const auto state = m_daemon->phoneJoinState();
         const bool waiting = state == Daemon::PhoneJoin::Waiting;
         const bool needPin = state == Daemon::PhoneJoin::NeedPin;
+        const QString link = m_daemon->phoneJoinLink();
+        if (waiting && link != *shownLink) {
+            *shownLink = link;
+            qr->setPixmap(QPixmap::fromImage(qrCode(link, 280)));
+        }
         qr->setVisible(waiting);
-        pinRow->setVisible(needPin);
-        server->setEnabled(!waiting && !needPin);
-        show->setText(waiting || needPin ? i18n("New Code") : i18n("Show Code"));
-        if (waiting)
-            status->setText(i18n("Waiting for your phone…"));
-        else if (needPin)
-            status->setText(i18n("Your phone answered. Type the PIN it shows to finish."));
-        else
-            status->clear();
+        help->setVisible(waiting);
+        pinPanel->setVisible(needPin);
+        if (needPin) {
+            const QString p = m_daemon->phoneJoinPin();
+            pin->setText(p.size() == 6 ? p.left(3) + u' ' + p.mid(3) : p);
+            pair->setFocus();
+        }
+        status->setText(waiting ? i18n("Waiting for your phone…") : QString());
         if (state == Daemon::PhoneJoin::Failed)
             showError(m_daemon->phoneJoinError());
-        if (needPin && !pin->hasFocus()) {
-            pin->clear();
-            pin->setFocus();
-        }
+        const QString host = QUrl(m_daemon->lastServer()).host();
+        serverLine->setText(host.isEmpty() ? QString() : i18n("Server: %1 · <a href=\"change\">Change…</a>", host.toHtmlEscaped()));
+        serverLine->setVisible(!host.isEmpty() && !serverEdit->isVisible() && !needPin);
     };
     connect(m_daemon, &Daemon::Changed, page, [refresh](const QString &what) {
         if (what == u"phonejoin"_s)
             refresh();
     });
 
-    connect(show, &QPushButton::clicked, page, [=, this] {
+    const auto start = [=, this](const QString &serverText) {
         showError({});
         QString err;
-        const QString link = m_daemon->startPhoneJoin(server->text(), &err);
-        if (!err.isEmpty())
-            return showError(err);
-        const QImage img = qrCode(link, 280);
-        qr->setPixmap(QPixmap::fromImage(img));
+        m_daemon->startPhoneJoin(serverText, &err);
+        if (!err.isEmpty()) {
+            serverEdit->show();
+            showError(err);
+        } else {
+            serverEdit->hide();
+        }
         refresh();
         dlg->adjustSize();
+    };
+    connect(serverLine, &QLabel::linkActivated, page, [=] {
+        serverLine->hide();
+        serverEdit->show();
+        server->setFocus();
+        server->selectAll();
+    });
+    connect(show, &QPushButton::clicked, page, [=] {
+        start(server->text());
     });
     connect(server, &QLineEdit::returnPressed, show, &QPushButton::click);
 
-    const auto submit = [=, this] {
-        confirm->setEnabled(false);
+    connect(pair, &QPushButton::clicked, page, [=, this] {
+        pair->setEnabled(false);
+        different->setEnabled(false);
         showError({});
-        m_daemon->confirmPhoneJoin(pin->text(), [=](const QString &err) {
-            confirm->setEnabled(true);
+        m_daemon->acceptPhoneJoin([=](const QString &err) {
+            pair->setEnabled(true);
+            different->setEnabled(true);
             if (err.isEmpty())
                 return dlg->accept();
-            pin->selectAll();
-            showError(err);
+            start(QString());
+            showError(i18n("%1 Scan the new code to try again.", err));
         });
-    };
-    connect(confirm, &QPushButton::clicked, page, submit);
-    connect(pin, &QLineEdit::returnPressed, page, submit);
+    });
+    connect(different, &QPushButton::clicked, page, [=] {
+        // Someone else may have answered the code first. Throw their key away.
+        start(QString());
+        showError(i18n("Nothing was set up. Scan the new code with your phone."));
+    });
+
+    // Straight away, so opening setup and scanning is all it takes.
+    if (m_daemon->lastServer().isEmpty()) {
+        serverEdit->show();
+        refresh();
+    } else {
+        start(QString());
+    }
     return page;
 }
 

@@ -34,20 +34,25 @@ The other way round, for a computer that isn't set up when a phone (or any devic
 
 1. The computer makes a one-time `crypto_box` keypair `(E, e)` and shows
    `<server origin>/#join=<b64 E>` as a QR code. It asks the server for an answer,
-   `GET /api/join/<b64 E>`, every 2 seconds (404 until there is one), for at most 10 minutes.
+   `GET /api/join/<b64 E>`, every 2 seconds (404 until there is one); after 10 minutes it
+   replaces the code with a new one. (The desktop daemon offers the server it used last, or one
+   set at build time with `-DTIDEDROP_DEFAULT_SERVER=…`.)
 2. The device that's set up scans it (in the web app: *Add a Computer*), only accepts it for its
    own server, asks the user to confirm, and makes a random 6-digit `pin`
    (`randombytes_uniform(1000000)`, zero-padded). It sends
    `POST /api/join/<b64 E>` with its own credentials and body
    `{"sealed": "<b64 crypto_box_seal(answer, E)>"}`, where `answer` is the UTF-8 JSON
    `{"key": "<b64 K>", "pin": "<pin>"}`, and shows the PIN.
-3. The computer opens the answer with `crypto_box_seal_open` and asks the user to type the PIN
-   the device shows. It uses `K` (joins like a pairing link) only if the PIN matches; after 3
-   wrong PINs it throws the answer away.
+3. The computer opens the answer with `crypto_box_seal_open` and shows the PIN from it next to
+   *Pair* and *It's Different*. It uses `K` (joins like a pairing link) only when the user has
+   seen the same PIN on both screens and clicks *Pair*; otherwise it throws the answer away and
+   shows a new code.
 
 The server keeps one answer per `E`, in memory, for 10 minutes; a second answer is refused
-(409), so someone who also saw the code can't replace the real one, and the PIN stops anyone
-who answers first with a key of their own: they can't know the PIN the user's own device shows.
+(409), so someone who also saw the code can't replace the real one. Someone who answers first
+with a key of their own gets refused from the user's device, which then shows no PIN, and their
+random PIN almost never matches one the user's device shows; either way the user doesn't click
+*Pair*.
 Answering needs a group's credentials; reading needs none, since only the holder of `e` can
 open it.
 

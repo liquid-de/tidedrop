@@ -10,6 +10,9 @@ if(NOT TIDEDROP_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "TIDEDROP_VERSION must look like 1.2.3, not \"${TIDEDROP_VERSION}\"")
 endif()
 project(tidedrop VERSION ${TIDEDROP_VERSION} LANGUAGES CXX)
+# The server a computer that isn't set up offers when pairing with a phone (Pair with Phone in
+# its setup). Empty: it asks for one.
+set(TIDEDROP_DEFAULT_SERVER "https://tidedrop.marakusa.me" CACHE STRING "Server offered by default when pairing with a phone")
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
