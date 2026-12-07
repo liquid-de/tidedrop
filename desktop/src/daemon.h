@@ -242,4 +242,8 @@ private:
         QNetworkReply *reply = nullptr;
         QTimer poll;
     } m_phoneJoin;
+#if TIDEDROP_KDE
+    // The D-Bus client showing the code, if it's shown elsewhere: the code goes when it does.
+    QDBusServiceWatcher *m_phoneJoinClient;
+#endif
 };

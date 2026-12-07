@@ -72,6 +72,7 @@ Daemon::Daemon(QObject *parent)
 #if TIDEDROP_KDE
     , m_barWatcher(new QDBusServiceWatcher(BarService, QDBusConnection::sessionBus(),
                                            QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this))
+    , m_phoneJoinClient(new QDBusServiceWatcher({}, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration, this))
 #endif
 {
     m_nam->setAutoDeleteReplies(false);
@@ -127,6 +128,12 @@ Daemon::Daemon(QObject *parent)
     m_phoneJoin.poll.setSingleShot(true);
     m_phoneJoin.poll.setInterval(2000);
     connect(&m_phoneJoin.poll, &QTimer::timeout, this, &Daemon::pollPhoneJoin);
+#if TIDEDROP_KDE
+    connect(m_phoneJoinClient, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        m_phoneJoinClient->setWatchedServices({});
+        cancelPhoneJoin();
+    });
+#endif
 
     m_tray = new Tray(this);
 }
@@ -443,6 +450,9 @@ QString Daemon::startPhoneJoin(const QString &serverText, QString *error)
         return {};
     }
     cancelPhoneJoin();
+#if TIDEDROP_KDE
+    m_phoneJoinClient->setWatchedServices(calledFromDBus() ? QStringList{message().service()} : QStringList{});
+#endif
     if (server->toString() != lastServer()) {
         ConfigGroup g = m_config->group(u"General"_s);
         g.writeEntry("LastServer", server->toString());
