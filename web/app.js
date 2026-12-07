@@ -182,6 +182,7 @@ async function pickUpNewKey() {
 }
 
 async function removedHere() {
+    closeAddComputer();
     await kvDelete('state');
     await itemsClear();
     state = group = null;
@@ -353,6 +354,7 @@ async function refreshDevices() {
             li.append(name, sub);
             return li;
         }));
+        checkComputerAdded();
     } catch (e) {
         if (e.status === 410) pickUpNewKey();
     }
@@ -448,6 +450,10 @@ function stopScan() {
 // A scanned or pasted pairing link joins like an opened one, but only for this server, and
 // nothing scanned is ever opened. Returns an error message, or null once it has gone on to pairing.
 function joinWithLink(text) {
+    if (td.parseJoinLink(sodium, text)) {
+        return 'That code is for adding a computer from a phone that is already set up. '
+            + 'Set up this phone first: choose Add Device on a computer that has TideDrop set up.';
+    }
     const pairing = td.parsePairingLink(sodium, text);
     if (!pairing || !/^https?:/.test(pairing.origin)) {
         return "That isn't a TideDrop pairing code. Use the one Add Device shows on your computer.";
@@ -504,8 +510,115 @@ document.addEventListener('visibilitychange', () => {
         stopScan();
         scanMessage(null);
     }
+    if (document.visibilityState === 'hidden' && pcScanner.running) closeAddComputer();
 });
-window.addEventListener('pagehide', () => stopScan());
+window.addEventListener('pagehide', () => {
+    stopScan();
+    pcScanner.stop();
+});
+
+// ---------------------------------------------------------------- adding a computer
+// A computer that isn't set up shows a code with a one-time public key (PROTOCOL.md, "Joining
+// from a computer"). This phone sends it the group key sealed to that key, with a random PIN
+// that only this screen shows; the computer won't use the key until the PIN is typed there.
+
+const pcScanner = new Scanner($('addpc-video'));
+let pcAnswered = null; // {publicKey, knownDevices} once a PIN is showing
+
+function addComputerMessage(text, problem = false) {
+    $('addpc-message').textContent = text ?? '';
+    $('addpc-message').hidden = !text;
+    $('addpc-message').classList.toggle('problem', problem);
+}
+
+function addComputerStage(stage) {
+    for (const s of ['scan', 'confirm', 'pin']) $(`addpc-${s}`).hidden = s !== stage;
+    $('addpc-cancel').textContent = stage === 'pin' ? 'Done' : 'Cancel';
+}
+
+function closeAddComputer() {
+    pcScanner.stop();
+    pcAnswered = null;
+    $('addpc-card').hidden = true;
+    $('addpc').hidden = false;
+    $('addpc-pin-value').textContent = '';
+    addComputerMessage(null);
+}
+
+// Returns an error message, or null once it has gone on to confirming.
+function addComputerWithLink(text) {
+    const join = td.parseJoinLink(sodium, text);
+    if (!join) {
+        return td.parsePairingLink(sodium, text)
+            ? 'That code adds a phone. On the computer, choose Pair with Phone in TideDrop\'s setup.'
+            : "That isn't a TideDrop code. On the computer, choose Pair with Phone in TideDrop's setup.";
+    }
+    if (join.origin !== location.origin) {
+        return `That computer uses another TideDrop server (${new URL(join.origin).host}). `
+            + 'Type this server\'s address on the computer and try again.';
+    }
+    pcScanner.stop();
+    addComputerMessage(null);
+    addComputerStage('confirm');
+    $('addpc-yes').onclick = () => busy($('addpc-yes'), async () => {
+        const pin = td.newPin(sodium);
+        const sealed = td.sealJoinAnswer(sodium, state.K, pin, join.publicKey);
+        try {
+            await api('POST', `/api/join/${join.publicKey}`, { sealed });
+        } catch (e) {
+            if (e.status === 409) {
+                closeAddComputer();
+                throw new Error('That code was already answered, maybe by someone else who saw it. '
+                    + 'Cancel on the computer and start again.');
+            }
+            throw e;
+        }
+        pcAnswered = { publicKey: join.publicKey, knownDevices: new Set(devices.map((d) => d.id)) };
+        $('addpc-pin-value').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
+        addComputerStage('pin');
+    });
+    return null;
+}
+
+async function openAddComputer(link) {
+    showError(null);
+    $('addpc').hidden = true;
+    $('addpc-card').hidden = false;
+    addComputerMessage(null);
+    if (link) {
+        const problem = addComputerWithLink(link);
+        if (!problem) return;
+        addComputerMessage(problem, true);
+    }
+    addComputerStage('scan');
+    $('addpc-scanner').hidden = false;
+    if (!link) addComputerMessage('Starting the camera…');
+    try {
+        let last = null;
+        await pcScanner.start((text) => {
+            if (text === last) return;
+            last = text;
+            const problem = addComputerWithLink(text);
+            if (problem) addComputerMessage(problem, true);
+        });
+        if (pcScanner.running && !link) addComputerMessage('Point the camera at the QR code on your computer.');
+    } catch (e) {
+        $('addpc-scanner').hidden = true;
+        addComputerMessage(cameraErrorMessage(e), true);
+    }
+}
+
+// The computer showed up in the device list: it typed the PIN and registered.
+function checkComputerAdded() {
+    if (!pcAnswered) return;
+    const added = devices.find((d) => !d.self && !pcAnswered.knownDevices.has(d.id));
+    if (!added) return;
+    closeAddComputer();
+    flash(`Added ${added.name}`);
+}
+
+$('addpc').addEventListener('click', () => openAddComputer(null));
+$('addpc-cancel').addEventListener('click', closeAddComputer);
 
 // ---------------------------------------------------------------- start
 
@@ -547,8 +660,9 @@ async function main() {
     await sodiumModule.ready;
     sodium = sodiumModule;
     const pairing = td.parsePairingLink(sodium, location.href);
+    const joinCode = td.parseJoinLink(sodium, location.href) ? location.href : null;
     // The key never stays in the address bar or history.
-    if (pairing) history.replaceState(null, '', '/');
+    if (pairing || joinCode) history.replaceState(null, '', '/');
 
     const saved = await kvGet('state').catch(() => null);
     if (saved) {
@@ -557,7 +671,13 @@ async function main() {
         if (pairing && td.b64(sodium, pairing.K) !== saved.K) {
             showError('This iPhone is already set up with other devices. Remove it first to join a different group.');
         }
-        return startApp();
+        startApp();
+        if (joinCode) openAddComputer(joinCode);
+        return;
+    }
+    if (joinCode) {
+        show('unpaired');
+        return showError('That code adds a computer from a phone that is already set up. Set up this phone first.');
     }
     if (pairing) {
         if (pairing.origin !== location.origin) return show('unpaired');

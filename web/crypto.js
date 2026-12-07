@@ -136,3 +136,48 @@ export function parsePairingLink(sodium, link) {
         return null;
     }
 }
+
+// ---------------------------------------------------------------- joining from a computer
+// A computer that isn't set up shows <origin>/#join=<b64 one-time public key>. A device in the
+// group answers with {key, pin} sealed to that key; the computer asks for the PIN, which the
+// answering device shows, before it uses the key.
+
+export const PIN_DIGITS = 6;
+
+export function joinLink(origin, publicKey) {
+    return `${origin.replace(/\/+$/, '')}/#join=${publicKey}`;
+}
+
+// Returns {origin, publicKey} (publicKey as b64) or null.
+export function parseJoinLink(sodium, link) {
+    try {
+        const url = new URL(link.trim());
+        const m = /(?:^#|&)join=([A-Za-z0-9_-]{43})(?:&|$)/.exec(url.hash);
+        if (!m || unb64(sodium, m[1]).length !== 32) return null;
+        return { origin: url.origin, publicKey: m[1] };
+    } catch {
+        return null;
+    }
+}
+
+export function newPin(sodium) {
+    return String(sodium.randombytes_uniform(10 ** PIN_DIGITS)).padStart(PIN_DIGITS, '0');
+}
+
+export function sealJoinAnswer(sodium, K, pin, publicKey) {
+    const answer = enc.encode(JSON.stringify({ key: b64(sodium, K), pin }));
+    return b64(sodium, sodium.crypto_box_seal(answer, unb64(sodium, publicKey)));
+}
+
+// Returns {K, pin} or null.
+export function openJoinAnswer(sodium, sealed, publicKey, privateKey) {
+    try {
+        const a = JSON.parse(dec.decode(sodium.crypto_box_seal_open(
+            unb64(sodium, sealed), unb64(sodium, publicKey), unb64(sodium, privateKey))));
+        const K = unb64(sodium, a.key);
+        if (K.length !== 32 || typeof a.pin !== 'string' || !/^\d+$/.test(a.pin)) return null;
+        return { K, pin: a.pin };
+    } catch {
+        return null;
+    }
+}

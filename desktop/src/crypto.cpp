@@ -260,4 +260,30 @@ std::optional<PairingLink> parsePairingLink(const QString &link)
     origin.setPort(url.port());
     return PairingLink{origin.toString(), K};
 }
+
+QString joinLink(const QString &origin, const QString &publicKey)
+{
+    QString o = origin;
+    while (o.endsWith(QLatin1Char('/')))
+        o.chop(1);
+    return o + QStringLiteral("/#join=") + publicKey;
+}
+
+std::optional<JoinAnswer> openJoinAnswer(const QString &sealed, const KeyPair &keys)
+{
+    const QByteArray in = unb64(sealed), pk = unb64(keys.publicKey), sk = unb64(keys.privateKey);
+    if (in.size() <= qsizetype(crypto_box_SEALBYTES) || in.size() > 4096 || pk.size() != crypto_box_PUBLICKEYBYTES
+        || sk.size() != crypto_box_SECRETKEYBYTES)
+        return std::nullopt;
+    QByteArray out(in.size() - crypto_box_SEALBYTES, Qt::Uninitialized);
+    if (crypto_box_seal_open(u(out), u(in), in.size(), u(pk), u(sk)) != 0)
+        return std::nullopt;
+    const QJsonObject a = QJsonDocument::fromJson(out).object();
+    sodium_memzero(out.data(), out.size());
+    JoinAnswer answer{unb64(a.value(QStringLiteral("key")).toString()), a.value(QStringLiteral("pin")).toString()};
+    static const QRegularExpression digits(QStringLiteral("^[0-9]{4,12}$"));
+    if (answer.K.size() != 32 || !digits.match(answer.pin).hasMatch())
+        return std::nullopt;
+    return answer;
+}
 }

@@ -30,6 +30,8 @@ export function createTideDropServer(options) {
         itemTtlMs: 24 * 3600e3,
         uploadTimeoutMs: 3600e3,
         rotationKeepMs: 30 * 24 * 3600e3,
+        joinTtlMs: 10 * 60e3,
+        maxJoins: 10000,
         maxFileSize: 2 * 1024 ** 3,
         maxGroupStorage: 4 * 1024 ** 3,
         sweepIntervalMs: 60e3,
@@ -98,6 +100,16 @@ export function createTideDropServer(options) {
         for (const ws of socketsOf(groupId, deviceId)) ws.close(code, reason);
     }
 
+    // ------------------------------------------------------------------ joining from a computer
+
+    // A computer that wants to join shows its one-time public key; a device in the group answers
+    // with the group key sealed to it. The answers live only in memory, briefly.
+    // publicKey → {sealed, expires}
+    const joins = new Map();
+    function sweepJoins(now = Date.now()) {
+        for (const [k, v] of joins) if (v.expires <= now) joins.delete(k);
+    }
+
     // ------------------------------------------------------------------ items
 
     const publicItem = (row) => ({
@@ -137,6 +149,7 @@ export function createTideDropServer(options) {
             await deleteItem(id);
         }
         for (const { id } of q.oldRotated.all(now - config.rotationKeepMs)) q.deleteGroup.run(id);
+        sweepJoins(now);
     }
 
     // ------------------------------------------------------------------ auth
@@ -222,6 +235,15 @@ export function createTideDropServer(options) {
             return json(res, 201, {});
         }
 
+        // Needs no credentials: the computer asking isn't in a group yet. The answer is sealed to
+        // its key, so only it can open it.
+        if (route === 'GET /join/:') {
+            sweepJoins();
+            const answer = KEY.test(parts[1] ?? '') && joins.get(parts[1]);
+            if (!answer) throw new HttpError(404, 'no answer yet');
+            return json(res, 200, { sealed: answer.sealed });
+        }
+
         const creds = credentialsOf(req);
 
         if (route === 'GET /rotation') {
@@ -260,6 +282,17 @@ export function createTideDropServer(options) {
             }
             sendGroup(group.id, { type: 'devices' }, deviceId);
             return json(res, 200, {});
+        }
+
+        if (route === 'POST /join/:') {
+            if (!KEY.test(parts[1] ?? '')) throw new HttpError(400, 'bad public key');
+            const body = await readJson(req);
+            if (!SEALED.test(body.sealed ?? '')) throw new HttpError(400, 'bad answer');
+            sweepJoins();
+            if (joins.has(parts[1])) throw new HttpError(409, 'this code was already answered');
+            if (joins.size >= config.maxJoins) throw new HttpError(503, 'too many computers are joining; try again later');
+            joins.set(parts[1], { sealed: body.sealed, expires: Date.now() + config.joinTtlMs });
+            return json(res, 201, {});
         }
 
         if (route === 'POST /rotate') return rotate(res, group, deviceId, await readJson(req, 256 * 1024));

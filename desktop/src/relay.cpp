@@ -219,3 +219,14 @@ void Relay::createGroup(QNetworkAccessManager *nam, const QUrl &server, const QS
     const QJsonObject body{{QStringLiteral("groupId"), group.groupId}, {QStringLiteral("token"), group.token}};
     finish(nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact)), context, std::move(cb));
 }
+
+QNetworkReply *Relay::getJoinAnswer(QNetworkAccessManager *nam, const QUrl &server, const QString &publicKey, QObject *context, Callback cb)
+{
+    QUrl url = server;
+    url.setPath(QStringLiteral("/api/join/") + publicKey);
+    QNetworkRequest req(url);
+    req.setTransferTimeout(30'000);
+    QNetworkReply *reply = nam->get(req);
+    finish(reply, context, std::move(cb));
+    return reply;
+}

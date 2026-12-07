@@ -1,7 +1,15 @@
 # TideDrop's desktop side: the tidedropd daemon and the "Send to TideDrop" file manager action.
 # The relay (server/) and the web app (web/) are Node and plain files; see README.md.
 cmake_minimum_required(VERSION 3.25)
-project(tidedrop VERSION 0.1.0 LANGUAGES CXX)
+
+# The version every build reports (About, --version, the Windows file properties and installer).
+# This default is for builds from a branch; release builds pass the tag's version, as in
+# -DTIDEDROP_VERSION=0.2.0 for the tag v0.2.0.
+set(TIDEDROP_VERSION "0.1.0" CACHE STRING "Version of the build, as X.Y.Z")
+if(NOT TIDEDROP_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "TIDEDROP_VERSION must look like 1.2.3, not \"${TIDEDROP_VERSION}\"")
+endif()
+project(tidedrop VERSION ${TIDEDROP_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

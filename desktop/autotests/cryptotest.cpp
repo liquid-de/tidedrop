@@ -102,6 +102,19 @@ private Q_SLOTS:
         QVERIFY(!Crypto::parsePairingLink(u"https://example.com/#pair=short"_s));
         QVERIFY(!Crypto::parsePairingLink(u"not a link"_s));
     }
+
+    void joinAnswer()
+    {
+        const auto j = v[u"joinAnswer"_s].toObject();
+        const Crypto::KeyPair keys{j[u"publicKey"_s].toString(), j[u"privateKey"_s].toString()};
+        QCOMPARE(Crypto::joinLink(u"https://tidedrop.example.com/"_s, keys.publicKey), j[u"link"_s].toString());
+        const auto answer = Crypto::openJoinAnswer(j[u"sealed"_s].toString(), keys);
+        QVERIFY(answer);
+        QCOMPARE(Crypto::b64(answer->K), j[u"key"_s].toString());
+        QCOMPARE(answer->pin, j[u"pin"_s].toString());
+        QVERIFY(!Crypto::openJoinAnswer(j[u"sealed"_s].toString(), Crypto::newKeyPair()));
+        QVERIFY(!Crypto::openJoinAnswer(u"short"_s, keys));
+    }
 };
 
 QTEST_GUILESS_MAIN(CryptoTest)

@@ -90,4 +90,12 @@ struct PairingLink {
 };
 QString pairingLink(const QString &origin, const QByteArray &K);
 std::optional<PairingLink> parsePairingLink(const QString &link);
+
+// Joining from a computer: the code this computer shows, and a phone's answer to it.
+struct JoinAnswer {
+    QByteArray K;
+    QString pin;
+};
+QString joinLink(const QString &origin, const QString &publicKey);
+std::optional<JoinAnswer> openJoinAnswer(const QString &sealed, const KeyPair &keys);
 }

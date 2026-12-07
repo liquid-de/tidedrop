@@ -37,5 +37,13 @@
     "newKey": "lpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLU",
     "sealed": "d7Xy2P1XGlONFlynNFgUfzQROpSO7Lyldt88wF2x8Aavv-ucqH5vGVgNdVDYrEFqUliE9JEJCLxvLTuhlia16wtsjTQGjci650E_zDC2Ig0"
   },
-  "pairingLink": "https://tidedrop.example.com/#pair=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  "pairingLink": "https://tidedrop.example.com/#pair=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "joinAnswer": {
+    "publicKey": "qw_s-Cdb2Z-i5CZzDE-qRJGj_nCYe1kgw3bkKpIyGFQ",
+    "privateKey": "Ie_rF-iUfc4OmYFCeURPHhtwirkLgY3oaKELfwTPtwg",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "pin": "042917",
+    "sealed": "r73Pvx9ADjGS4jaVfM89HE9BLKLTn2PJMra_pwt5uT6uYUHBEeLV0UdWyv1uk16XzOKJCHT2UbK8aXUehabaMPUals500vVSGKALn5eTflq_pM4jzHUzQOv7wriJFLmhOqsY_jV75QCVyPtgN9ie8-XaqgI",
+    "link": "https://tidedrop.example.com/#join=qw_s-Cdb2Z-i5CZzDE-qRJGj_nCYe1kgw3bkKpIyGFQ"
+  }
 }

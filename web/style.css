@@ -113,3 +113,11 @@ progress { width: 100%; height: 6px; margin-top: 4px; accent-color: var(--accent
 .scan-message { font-size: 15px; text-align: center; color: var(--secondary); }
 .scan-message.problem { color: var(--danger); }
 #paste-link { margin-top: 4px; }
+#addpc { margin-top: 12px; }
+#addpc-card { margin-top: 12px; }
+.pin {
+    font: 600 40px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+    letter-spacing: 0.15em;
+    text-align: center;
+    margin: 12px 0;
+}

@@ -11,6 +11,7 @@ class Daemon;
 class KStatusNotifierItem;
 class QDialog;
 class QMenu;
+class QWidget;
 class QSystemTrayIcon;
 
 class Tray : public QObject
@@ -35,6 +36,7 @@ public:
 private:
     void buildMenu();
     void sendFiles();
+    QWidget *buildPhoneJoinPage(QDialog *dlg);
 
     Daemon *m_daemon;
 #if TIDEDROP_KDE

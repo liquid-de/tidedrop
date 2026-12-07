@@ -244,13 +244,18 @@ void Tray::showSetup()
     layout->addWidget(intro);
 
     auto *tabs = new QTabWidget;
+    QWidget *phonePage = buildPhoneJoinPage(dlg);
+    tabs->addTab(phonePage, i18n("Pair with Phone"));
+
     auto *joinPage = new QWidget;
     auto *joinForm = new QFormLayout(joinPage);
     auto *link = new QLineEdit;
     link->setPlaceholderText(u"https://…/#pair=…"_s);
-    joinForm->addRow(new QLabel(i18n("On a device that's already set up, choose Add Device and paste its link here.")));
+    auto *joinHelp = new QLabel(i18n("On a computer that's already set up, choose Add Device and paste its link here."));
+    joinHelp->setWordWrap(true);
+    joinForm->addRow(joinHelp);
     joinForm->addRow(i18n("Link:"), link);
-    tabs->addTab(joinPage, i18n("Join Your Devices"));
+    tabs->addTab(joinPage, i18n("Paste a Link"));
 
     auto *createPage = new QWidget;
     auto *createForm = new QFormLayout(createPage);
@@ -273,7 +278,18 @@ void Tray::showSetup()
     buttons->button(QDialogButtonBox::Ok)->setText(i18n("Set Up"));
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    // The phone page has buttons of its own.
+    const auto updateOk = [=] {
+        buttons->button(QDialogButtonBox::Ok)->setVisible(tabs->currentWidget() != phonePage);
+    };
+    connect(tabs, &QTabWidget::currentChanged, dlg, updateOk);
+    updateOk();
+    connect(dlg, &QDialog::finished, this, [this] {
+        m_daemon->cancelPhoneJoin();
+    });
     connect(buttons, &QDialogButtonBox::accepted, dlg, [=, this] {
+        if (tabs->currentWidget() == phonePage)
+            return;
         buttons->setEnabled(false);
         auto done = [=](const QString &err) {
             buttons->setEnabled(true);
@@ -282,12 +298,128 @@ void Tray::showSetup()
             error->setText(err);
             error->show();
         };
-        if (tabs->currentIndex() == 0)
+        if (tabs->currentWidget() == joinPage)
             m_daemon->join(link->text(), done);
         else
             m_daemon->create(server->text(), token->text(), done);
     });
     dlg->show();
+}
+
+// Setup's Pair with Phone page: shows a code for a phone that's already set up to scan, then asks
+// for the PIN the phone shows.
+QWidget *Tray::buildPhoneJoinPage(QDialog *dlg)
+{
+    auto *page = new QWidget;
+    auto *layout = new QVBoxLayout(page);
+
+    auto *help = new QLabel(i18n("On your phone, open TideDrop and tap Add a Computer, then scan the code that appears here. "
+                                 "The phone must use the same server."));
+    help->setWordWrap(true);
+    layout->addWidget(help);
+
+    auto *serverRow = new QHBoxLayout;
+    auto *server = new QLineEdit(m_daemon->lastServer());
+    server->setPlaceholderText(u"tidedrop.example.com"_s);
+    auto *show = new QPushButton(i18n("Show Code"));
+    serverRow->addWidget(new QLabel(i18n("Server:")));
+    serverRow->addWidget(server, 1);
+    serverRow->addWidget(show);
+    layout->addLayout(serverRow);
+
+    auto *qr = new QLabel;
+    qr->setAlignment(Qt::AlignCenter);
+    qr->setStyleSheet(u"background: white; padding: 12px"_s);
+    qr->hide();
+    layout->addWidget(qr, 0, Qt::AlignHCenter);
+
+    auto *status = new QLabel;
+    status->setWordWrap(true);
+    status->setAlignment(Qt::AlignCenter);
+    layout->addWidget(status);
+
+    auto *pinRow = new QWidget;
+    auto *pinLayout = new QHBoxLayout(pinRow);
+    pinLayout->setContentsMargins(0, 0, 0, 0);
+    auto *pin = new QLineEdit;
+    pin->setPlaceholderText(u"123 456"_s);
+    pin->setMaxLength(12);
+    pin->setInputMethodHints(Qt::ImhDigitsOnly);
+    QFont big = pin->font();
+    big.setPointSizeF(big.pointSizeF() * 1.6);
+    pin->setFont(big);
+    pin->setAlignment(Qt::AlignCenter);
+    auto *confirm = new QPushButton(i18n("Confirm"));
+    pinLayout->addWidget(new QLabel(i18n("PIN:")));
+    pinLayout->addWidget(pin, 1);
+    pinLayout->addWidget(confirm);
+    pinRow->hide();
+    layout->addWidget(pinRow);
+    layout->addStretch();
+
+    auto *error = new QLabel;
+    error->setWordWrap(true);
+    error->setStyleSheet(u"color: palette(highlight)"_s);
+    error->hide();
+    layout->addWidget(error);
+    const auto showError = [error](const QString &text) {
+        error->setText(text);
+        error->setVisible(!text.isEmpty());
+    };
+
+    const auto refresh = [=, this] {
+        const auto state = m_daemon->phoneJoinState();
+        const bool waiting = state == Daemon::PhoneJoin::Waiting;
+        const bool needPin = state == Daemon::PhoneJoin::NeedPin;
+        qr->setVisible(waiting);
+        pinRow->setVisible(needPin);
+        server->setEnabled(!waiting && !needPin);
+        show->setText(waiting || needPin ? i18n("New Code") : i18n("Show Code"));
+        if (waiting)
+            status->setText(i18n("Waiting for your phone…"));
+        else if (needPin)
+            status->setText(i18n("Your phone answered. Type the PIN it shows to finish."));
+        else
+            status->clear();
+        if (state == Daemon::PhoneJoin::Failed)
+            showError(m_daemon->phoneJoinError());
+        if (needPin && !pin->hasFocus()) {
+            pin->clear();
+            pin->setFocus();
+        }
+    };
+    connect(m_daemon, &Daemon::Changed, page, [refresh](const QString &what) {
+        if (what == u"phonejoin"_s)
+            refresh();
+    });
+
+    connect(show, &QPushButton::clicked, page, [=, this] {
+        showError({});
+        QString err;
+        const QString link = m_daemon->startPhoneJoin(server->text(), &err);
+        if (!err.isEmpty())
+            return showError(err);
+        const QImage img = qrCode(link, 280);
+        qr->setPixmap(QPixmap::fromImage(img));
+        refresh();
+        dlg->adjustSize();
+    });
+    connect(server, &QLineEdit::returnPressed, show, &QPushButton::click);
+
+    const auto submit = [=, this] {
+        confirm->setEnabled(false);
+        showError({});
+        m_daemon->confirmPhoneJoin(pin->text(), [=](const QString &err) {
+            confirm->setEnabled(true);
+            if (err.isEmpty())
+                return dlg->accept();
+            pin->selectAll();
+            showError(err);
+        });
+    };
+    connect(confirm, &QPushButton::clicked, page, submit);
+    connect(pin, &QLineEdit::returnPressed, page, submit);
+    return page;
 }
 
 void Tray::showAddDevice()

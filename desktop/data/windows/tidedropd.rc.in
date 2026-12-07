@@ -1,11 +1,11 @@
-// The icon and version details Explorer shows for tidedropd.exe.
+// The icon and version details Explorer shows for tidedropd.exe. CMake fills in the version.
 #include <winver.h>
 
-IDI_ICON1 ICON "tidedrop.ico"
+IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/data/windows/tidedrop.ico"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -14,12 +14,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "TideDrop"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
             VALUE "InternalName", "tidedropd"
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "tidedropd.exe"
             VALUE "ProductName", "TideDrop"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
         END
     END
     BLOCK "VarFileInfo"
