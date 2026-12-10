@@ -42,6 +42,8 @@ if(TIDEDROP_KDE)
     find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets DBus Test)
     find_package(KF6 6.0 REQUIRED COMPONENTS CoreAddons Config I18n GuiAddons Notifications StatusNotifierItem Prison)
     find_package(Qt6Keychain REQUIRED)
+    # Only to ask the compositor whether KSystemClipboard can work, or wl-clipboard must.
+    pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 else()
     include(GNUInstallDirs)
     include(CTest)

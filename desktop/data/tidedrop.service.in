@@ -1,0 +1,21 @@
+# tidedropd as a user service: started at login (by its autostart entry, which hands over to
+# this unit) or by D-Bus when the top bar, Liquid Settings or "Send to TideDrop" asks for it,
+# and started again when it dies (a crash, the compositor restarting, an update replacing it).
+# Not after Quit TideDrop, which exits cleanly.
+[Unit]
+Description=TideDrop (shared clipboard and file sending)
+Documentation=https://github.com/liquid-de/tidedrop
+PartOf=graphical-session.target
+After=graphical-session.target
+# Gives up after about half a minute without a compositor (say, while logging out).
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=dbus
+BusName=org.kde.tidedrop
+ExecStart=@KDE_INSTALL_FULL_BINDIR@/tidedropd --service
+Restart=always
+RestartPreventExitStatus=0
+RestartSec=3
+Slice=app.slice

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tidedropd: the TideDrop daemon. Run without arguments it stays in the background; given files
 // (with or without --send; Explorer's Send to passes them bare) it hands them to the running
-// daemon, starting one if needed; --join sets it up.
+// daemon, starting one if needed; --join sets it up. On Linux the daemon is the systemd user
+// service tidedrop.service (tidedropd --service): run otherwise, tidedropd starts the service
+// through D-Bus and hands the request over.
 #include "crypto.h"
 #include "daemon.h"
 #include "l10n.h"
@@ -20,6 +22,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusReply>
 
 #include <KAboutData>
@@ -55,6 +58,16 @@ QString absolutePath(const QString &arg)
         return url.toLocalFile();
     return QFileInfo(QDir::current(), QDir::fromNativeSeparators(arg)).absoluteFilePath();
 }
+
+#if TIDEDROP_KDE
+// Has D-Bus start the daemon (with systemd: tidedrop.service) and waits until it's on the bus.
+bool activate(const QDBusConnection &bus)
+{
+    auto msg = QDBusMessage::createMethodCall(u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s, u"StartServiceByName"_s);
+    msg.setArguments({Service, 0u});
+    return bus.call(msg, QDBus::Block, 10'000).type() == QDBusMessage::ReplyMessage;
+}
+#endif
 
 // Sends once the key is loaded and the relay is reachable (or it's clear it won't be).
 void sendWhenReady(Daemon *daemon, const QStringList &files)
@@ -112,6 +125,11 @@ int main(int argc, char **argv)
     parser.addVersionOption();
     parser.addOption({u"send"_s, i18n("Send the given files to your other devices (also the default when files are given).")});
     parser.addOption({u"join"_s, i18n("Set this device up with a link from Add Device."), u"link"_s});
+#if TIDEDROP_KDE
+    QCommandLineOption serviceOption(u"service"_s, i18n("Run the daemon in this process (how systemd and D-Bus start it)."));
+    serviceOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(serviceOption);
+#endif
 #ifdef Q_OS_WIN
     parser.addOption({u"uninstall"_s, i18n("Remove TideDrop from the Start menu, Send to and starting at sign-in.")});
 #endif
@@ -129,6 +147,11 @@ int main(int argc, char **argv)
         printError(u"no D-Bus session bus"_s);
         return 1;
     }
+
+    // Not running: unless this is the service, start it, so systemd watches over it and starts it
+    // again if it dies. Without service files (a build run in place, no systemd) this one is it.
+    if (!parser.isSet(serviceOption) && !bus.interface()->isServiceRegistered(Service))
+        activate(bus);
 
     // Already running: hand the request over.
     if (bus.interface()->isServiceRegistered(Service)) {

@@ -110,7 +110,7 @@ LiquidDE's installer builds and installs it (`bash install.sh --only tidedrop`).
 Arch:
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules libsodium qtkeychain-qt6 qt6-websockets kcoreaddons kconfig ki18n kguiaddons knotifications kstatusnotifieritem prison
+sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules libsodium qtkeychain-qt6 qt6-websockets kcoreaddons kconfig ki18n kguiaddons knotifications kstatusnotifieritem prison wayland wl-clipboard
 ```
 
 ```bash
@@ -119,7 +119,15 @@ cmake -S . -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build 
 
 That installs `tidedropd`, starts it at login, registers it with D-Bus (`org.kde.tidedrop`, so
 the Liquid Shell top bar and Liquid Settings can start it) and adds the *Send to TideDrop*
-service menu.
+service menu. It runs as the systemd user service `tidedrop.service`, which starts it again if
+it crashes or the compositor restarts (not after *Quit TideDrop*): `systemctl --user status
+tidedrop`. Run `tidedropd` from anywhere and it starts that service; `tidedropd --service` runs
+the daemon in place, for debugging.
+
+It watches the clipboard through KDE's `KSystemClipboard`, which needs the compositor's
+data-control protocol (KWin, wlroots compositors). Where that's missing it uses
+[wl-clipboard](https://github.com/bugaevc/wl-clipboard) (`wl-paste`, `wl-copy`) if installed.
+`TIDEDROP_CLIPBOARD=wl-clipboard` (or `kde`) picks one.
 
 **Setting up:** in Liquid Settings → TideDrop, the TideDrop icon in the top bar, or the tray
 icon's menu:

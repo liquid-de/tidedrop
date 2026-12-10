@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The system clipboard (KSystemClipboard in the KDE build, which also works on Wayland without
-// focus; QClipboard otherwise) and the marks password managers put on what they copy.
+// focus, or wl-clipboard where the compositor doesn't let it; QClipboard otherwise) and the
+// marks password managers put on what they copy.
 #pragma once
 
 #if TIDEDROP_KDE
